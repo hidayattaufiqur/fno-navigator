@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+# Commit gate shim. This repo sets core.hooksPath=scripts/hooks, which OVERRIDES
+# the global ~/.config/git/hooks. Without this file, every commit here skips the
+# global gate entirely — the override is silent.
+#
+# Delegates to the single global gate so there is one pattern list to maintain.
+# pre-push in this directory is unaffected; git finds both hooks in hooksPath.
+#
+# Bypass: git commit --no-verify
+
+GLOBAL="${XDG_CONFIG_HOME:-$HOME/.config}/git/hooks/commit-msg"
+[ -x "$GLOBAL" ] || { echo "commit gate missing at $GLOBAL — run a nixos rebuild" >&2; exit 1; }
+exec "$GLOBAL" "$@"
