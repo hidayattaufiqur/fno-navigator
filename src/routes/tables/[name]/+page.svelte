@@ -25,6 +25,12 @@
     ...flows.flatMap((flow) => flow.stages.flatMap((stage) => stage.tables)),
   ])
 
+  // fkTarget is 'Table' or 'Table.Field'; only tables with a page can be opened
+  function linkedPage(fkTarget) {
+    const table = fkTarget.split('.')[0]
+    return knownTables.has(table) ? `/tables/${table}` : null
+  }
+
   // ── Schema FK enrichment (loaded lazily, non-blocking) ─────────────────────
   onMount(() => { loadFkMap(); loadSpecificity() })
 
@@ -434,8 +440,10 @@
               <td class="field-name" data-label="Field">{field.name}</td>
               <td class="field-type" data-label="Type">{field.type}</td>
               <td class="field-fk" data-label="FK / Reference">
-                {#if field.fkTarget}
-                  <a href="/tables/{field.fkTarget}">{field.fkTarget}</a>
+                {#if field.fkTarget && linkedPage(field.fkTarget)}
+                  <a href={linkedPage(field.fkTarget)}>{field.fkTarget}</a>
+                {:else if field.fkTarget}
+                  {field.fkTarget}
                 {:else}
                   <span class="mini">—</span>
                 {/if}
