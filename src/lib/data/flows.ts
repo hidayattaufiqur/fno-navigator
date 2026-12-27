@@ -1975,12 +1975,13 @@ export const flows: Flow[] = [
         pitfalls: ['Allocation method wrong', 'Cost-and-revenue profile or completion method missing',
           'Create and calculate only fill ProjControlPeriodTable; ProjControlPeriodTrans and the ledger get rows when you post',
           'Posting does nothing for a revenue recognition project that is already eliminated',
+          'Posting adds a ProjRevenueTrans row for recognized revenue that does not belong to one hour, expense or item. The completed contract principle skips this',
         ],
         prerequisites: ['Cost-and-revenue profile', 'Completion method', 'Revenue recognition project linked to the project', 'Project group rules'],
         tables: ['ProjRevenueTrans', 'ProjCostTrans', 'SubledgerVoucherGeneralJournalEntry', 'ProjTable', 'ProjWIPTable', 'ProjControlPeriodTable', 'ProjControlPeriodTrans', 'GeneralJournalEntry'],
         impact: {
-          creates: ['ProjControlPeriodTable', 'ProjControlPeriodTrans', 'SubledgerVoucherGeneralJournalEntry', 'GeneralJournalEntry'],
-          doesNot: ['ProjRevenueTrans', 'ProjCostTrans', 'ProjInvoiceJour'],
+          creates: ['ProjControlPeriodTable', 'ProjControlPeriodTrans', 'ProjRevenueTrans', 'SubledgerVoucherGeneralJournalEntry', 'GeneralJournalEntry'],
+          doesNot: ['ProjCostTrans', 'ProjInvoiceJour'],
         },
         relations: [
           {
@@ -7571,7 +7572,7 @@ export const tableDefs: Record<string, TableDef> = {
       { name: "Name", type: "String", note: "Display name for the group" },
       { name: "LedgerPosting", type: "Enum", note: "Whether posting accounts are looked up by project group first or by category first" },
       { name: "MatchingPrincip", type: "Enum", note: "How revenue is matched with cost in revenue recognition: sales value, production plus profit, or no matching" },
-      { name: "EmplTransCost", type: "Enum", note: "Where the cost of hours goes: balance sheet (work in process), profit and loss, or not posted" },
+      { name: "EmplTransCost", type: "Enum", note: "Where the cost of hours goes: balance sheet (work in process), profit and loss, deferred, or not posted" },
       { name: "CostTransTurnover", type: "Enum", note: "Flag: accrue revenue on expense transactions" },
       { name: "RevenueTransTurnover", type: "Enum", note: "Flag: accrue revenue on fee/revenue transactions" },
       { name: "AccruedCostCategoryId", type: "String", fkTarget: "ProjCategory.CategoryId", note: "FK → ProjCategory; default category for accrued-loss adjustments" },
@@ -7769,7 +7770,7 @@ export const tableDefs: Record<string, TableDef> = {
 
   ProjRevenueTrans: {
     name: "ProjRevenueTrans",
-    description: "One posted fee (revenue) transaction of a project, for example from a fee journal, a service order or a subscription. Revenue recognition keeps its results in other tables.",
+    description: "One posted fee (revenue) transaction of a project, for example from a fee journal, a service order, a subscription or revenue recognition. TransactionOrigin says which.",
     module: "Project Management and Accounting",
     docsUrl: "https://learn.microsoft.com/en-us/common-data-model/schema/core/operationscommon/tables/professionalservices/projectmanagementandaccounting/transaction/projrevenuetrans",
     fields: [
@@ -8492,7 +8493,7 @@ export const tableDefs: Record<string, TableDef> = {
       { name: "ItemId", type: "String", fkTarget: "InventTable.ItemId", note: "Item number on the firmed transaction" },
       { name: "Qty", type: "Real", note: "Quantity that was firmed" },
       { name: "RefId", type: "String", note: "Planned order reference of the firmed transaction" },
-      { name: "RefType", type: "Enum", note: "Inventory reference type of the firmed transaction, such as sales or purchase" },
+      { name: "RefType", type: "Enum", note: "Kind of requirement that was firmed, such as a planned purchase or production order" },
       { name: "ReqFirmDate", type: "Date", note: "Date when the transaction was firmed" },
       { name: "ReqFirmUserId", type: "String", note: "User who firmed the transaction" },
       { name: "ReqPlanId", type: "String", fkTarget: "ReqPlan.ReqPlanId", note: "Master plan in which the transaction was firmed" },
