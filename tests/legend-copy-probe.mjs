@@ -54,8 +54,8 @@ for (const dead of mustNotHave)
   gate(`retired vocabulary gone: "${dead}"`, !legend.toLowerCase().includes(dead.toLowerCase()))
 
 // ── live page strings ─────────────────────────────────────────────────────
-const lede = await p.locator('header .lede').innerText().catch(() => '')
-gate('lede names the AOT graph, not 43,616 seed', /27,582/.test(lede) && !/43,616/.test(lede), lede.replace(/\n+/g, ' ').slice(0, 80))
+const source = await p.locator('.graph-notice').innerText().catch(() => '')
+gate('the page names the AOT graph, not 43,616 seed', /27,582/.test(source) && !/43,616/.test(source), source.replace(/\n+/g, ' ').slice(0, 80))
 
 // badge tooltips come from the deck
 const pinTitle = (await p.locator('.canonical-pin-badge').first().getAttribute('title')) ?? ''
@@ -64,11 +64,11 @@ gate('canonical tooltip is the arbitrated why note', pinTitle.length > 20 && !/v
 const inferredTitle = (await p.locator('.inferred-badge').first().getAttribute('title')) ?? ''
 gate('inferred tooltip from deck', inferredTitle === 'Algorithm-ranked fallback: no arbitrated canonical chain for this pair.', inferredTitle)
 
-const bridgeTitles = await p.locator('.bridge-flag').evaluateAll((els) => els.map((e) => e.getAttribute('title')))
+const bridgeTexts = await p.locator('.bridge-flag').allInnerTexts()
 gate(
-  'bridge tooltips are fixed deck strings',
-  bridgeTitles.length > 0 && bridgeTitles.every((t) => t === 'Both neighbours join the same field, so rows pair up freely.' || t === 'Broad setup table used as a bridge; rows may multiply.'),
-  JSON.stringify([...new Set(bridgeTitles)].slice(0, 2))
+  'bridge warnings are fixed deck strings',
+  bridgeTexts.length > 0 && bridgeTexts.every((t) => t.endsWith('Both neighbours join the same field, so rows pair up freely.') || t.endsWith('Broad setup table used as a bridge; rows may multiply.')),
+  JSON.stringify([...new Set(bridgeTexts)].slice(0, 2))
 )
 
 const tagTitles = await p.locator('.join-tag').evaluateAll((els) => els.map((e) => e.getAttribute('title')))

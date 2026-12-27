@@ -6,7 +6,7 @@
  *   A. Find a path, press browser back → stuck on /find, results gone, page
  *      looks unchanged so the back press appears to do nothing.
  *   B. From /find click a table in a path, press back → the URL returns to /find
- *      but the DOM is still the TABLE page: 0 finder controls, h2 still the table
+ *      but the DOM is still the TABLE page: 0 finder controls, the heading still the table
  *      name. The find component threw during remount and never replaced it.
  *
  * Root cause of B: the module-level store restored `pathResults`, whose
@@ -58,10 +58,10 @@ gate('B: table page opened', p.url().includes('/tables/'), p.url())
 await p.goBack()
 await p.waitForTimeout(2400)
 const controlsB = await p.locator('.finder-controls').count()
-const h2 = await p.locator('h2').first().innerText().catch(() => '(none)')
+const h1 = await p.locator('h1').first().innerText().catch(() => '(none)')
 const rowsB = await p.locator('.path-item').count()
-gate('B: back returns the finder form', controlsB > 0, `${controlsB} control groups, h2="${h2}"`)
-gate('B: DOM is not the stale table page', !/^SalesLine$/.test(h2.trim()), `h2="${h2}"`)
+gate('B: back returns the finder form', controlsB > 0, `${controlsB} control groups, h1="${h1}"`)
+gate('B: DOM is not the stale table page', !/^SalesLine$/.test(h1.trim()), `h1="${h1}"`)
 gate('B: results re-rendered', rowsB > 0, `${rowsB} rows`)
 
 // ── the path table link must not be a full page load that loses state ─────
