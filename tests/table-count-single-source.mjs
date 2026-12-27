@@ -6,7 +6,7 @@
 //
 // Stated limit: these are text assertions over source, not retrieval proof. They fail
 // when a count gets re-derived, not when the rendered number is wrong — the rendered
-// number is verified by hand (sidebar, /tables heading, home stat all read the same).
+// number is verified by hand (home and the /tables list read the same).
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 
@@ -40,9 +40,9 @@ for (const [name, src] of [
   if (has(src, 'Object.keys(tableDefs).length')) {
     fail(`${name} re-derives the table count from tableDefs; use allTableNames.length`)
   }
-  if (!has(src, 'allTableNames.length')) {
-    fail(`${name} does not read allTableNames.length`)
-  }
+}
+if (!has(home, 'allTableNames.length')) {
+  fail('+page.svelte does not read allTableNames.length')
 }
 
 // 4. /tables must consume the export, not rebuild the union locally

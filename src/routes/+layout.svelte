@@ -1,30 +1,30 @@
 <script>
   import '../app.css'
   import { onMount } from 'svelte'
-  import { page } from '$app/stores'
-  import { afterNavigate, goto } from '$app/navigation'
-  import { flows, allTableNames, tableDefs } from '$lib/data/flows'
-  import { problemSearch } from '$lib/problemSearch'
-  import { tableHref } from '$lib/tablePages'
+  import { page } from '$app/state'
+  import { afterNavigate } from '$app/navigation'
+  import SiteSearch from '$lib/components/SiteSearch.svelte'
 
-  let search = ''
-  let searchInput
-  const STAGE_LIMIT = 6
-  const TABLE_LIMIT = 8
-  const PROBLEM_LIMIT = 5
-  let sidebarOpen = false
-  let isLight = typeof document !== 'undefined'
-    ? document.documentElement.classList.contains('light')
-    : false
+  let { children } = $props()
+
+  const NAV = [
+    { href: '/', label: 'Processes', icon: 'M4 5h12M4 10h12M4 15h12', here: (path) => path === '/' || path.startsWith('/flow') },
+    { href: '/tables', label: 'Tables', icon: 'M3 4h14v12H3zM3 8.5h14M8 8.5V16', here: (path) => path.startsWith('/tables') },
+    { href: '/find', label: 'Find a path', icon: 'M5 4v5a3 3 0 0 0 3 3h7m-3-3 3 3-3 3', here: (path) => path.startsWith('/find') },
+  ]
+
+  let isLight = $state(false)
+  let dialog
+  let search = $state()
 
   onMount(() => {
     isLight = document.documentElement.classList.contains('light')
     const splash = document.getElementById('splash')
-    if (splash) {
-      splash.classList.add('out')
-      setTimeout(() => splash.remove(), 260)
-    }
+    splash?.classList.add('out')
+    setTimeout(() => splash?.remove(), 260)
   })
+
+  afterNavigate(() => dialog.close())
 
   function toggleTheme() {
     isLight = !isLight
@@ -32,316 +32,279 @@
     localStorage.setItem('theme', isLight ? 'light' : 'dark')
   }
 
-  // Close sidebar on any navigation (back button, programmatic goto, etc.)
-  afterNavigate(() => { sidebarOpen = false })
-
-  const allStages = flows.flatMap((flow) => flow.stages.map((stage) => ({ flow, stage })))
-
-  const findProblems = problemSearch(
-    allStages.flatMap(({ flow, stage }) =>
-      stage.pitfalls.map((text) => ({ text, title: stage.title, item: { flow, stage } }))
-    )
-  )
-
-  function findStages(q) {
-    const byTitle = allStages.filter(({ stage }) => stage.title.toLowerCase().includes(q))
-    const byMenu = allStages.flatMap(({ flow, stage }) => {
-      if (stage.title.toLowerCase().includes(q)) return []
-      const menuPath = stage.menuPaths.find((path) => path.toLowerCase().includes(q))
-      return menuPath ? [{ flow, stage, menuPath }] : []
-    })
-    return [...byTitle, ...byMenu]
-  }
-
-  function findTables(q) {
-    const hits = allTableNames.filter((name) => name.toLowerCase().includes(q))
-    const rank = (name) => (name.toLowerCase().startsWith(q) ? 0 : 1)
-    return hits.sort((a, b) => rank(a) - rank(b) || a.length - b.length)
-  }
-
-  function problemHref({ item }) {
-    return `/flow/${item.flow.id}/${item.stage.id}#pitfalls`
-  }
-
-  function onSearchKeydown(e) {
-    if (e.key === 'Escape') search = ''
-    if (e.key !== 'Enter' || !firstHit) return
-    e.preventDefault()
-    goto(firstHit)
-  }
-
-  function onGlobalKeydown(e) {
-    if (e.key !== '/' || e.ctrlKey || e.metaKey || e.altKey) return
-    if (e.target.closest?.('input, textarea, select, [contenteditable]')) return
-    e.preventDefault()
-    sidebarOpen = true
-    searchInput?.focus()
-  }
-
-  // Close sidebar when a nav link is clicked (immediate feedback before navigation)
-  function closeOnNavLink(e) {
-    if (e.target.closest('a')) sidebarOpen = false
-  }
-
-  $: currentFlowId = $page.params.flowId
-  $: isTablesPage = $page.url.pathname.startsWith('/tables')
-  $: isFindPage = $page.url.pathname.startsWith('/find')
-
-  $: query = search.trim().toLowerCase()
-  $: stageHits = query ? findStages(query) : []
-  $: tableHits = query ? findTables(query) : []
-  $: problemHits = query ? findProblems(query) : []
-  $: firstHit = !query
-    ? null
-    : filteredFlows.length
-      ? `/flow/${filteredFlows[0].id}/${filteredFlows[0].stages[0].id}`
-      : stageHits.length
-        ? `/flow/${stageHits[0].flow.id}/${stageHits[0].stage.id}`
-        : tableHits.length
-          ? tableHref(tableHits[0])
-          : problemHits.length
-            ? problemHref(problemHits[0])
-            : null
-
-  $: filteredFlows =
-    !query
-      ? flows
-      : flows.filter(
-          (f) =>
-            f.title.toLowerCase().includes(query) ||
-            f.module.toLowerCase().includes(query)
-        )
-
-  // Group filtered flows by module, preserving order of first appearance
-  $: groupedFlows = (() => {
-    const seen = ([])
-    const result = ([])
-    for (const flow of filteredFlows) {
-      if (!seen.includes(flow.module)) {
-        seen.push(flow.module)
-        result.push({ module: flow.module, flows: filteredFlows.filter((otherFlow) => otherFlow.module === flow.module) })
-      }
+  function openSearch() {
+    const onPage = document.getElementById('home-search')
+    if (onPage) {
+      onPage.scrollIntoView({ block: 'center' })
+      onPage.focus()
+      return
     }
-    return result
-  })()
+    if (!dialog.open) dialog.showModal()
+    search.focus()
+  }
 
-  $: tableCount = allTableNames.length
+  function onkeydown(e) {
+    const slash = e.key === '/' && !e.ctrlKey && !e.metaKey && !e.altKey && !e.target.closest?.('input, textarea, select, [contenteditable]')
+    const ctrlK = e.key.toLowerCase() === 'k' && (e.ctrlKey || e.metaKey)
+    if (!slash && !ctrlK) return
+    e.preventDefault()
+    openSearch()
+  }
 </script>
 
-<svelte:window on:keydown={onGlobalKeydown} />
+<svelte:window {onkeydown} />
 
-<div class="mobile-bar">
-  <button class="hamburger" aria-label="Open navigation" on:click={() => (sidebarOpen = true)}>
-    <span></span><span></span><span></span>
-  </button>
-  <span class="mobile-title">FnO Navigator</span>
-  <button class="theme-toggle-mobile" on:click={toggleTheme} aria-label="Toggle theme" title={isLight ? 'Switch to dark mode' : 'Switch to light mode'}>
-    {#if isLight}☾{:else}☀{/if}
-  </button>
-</div>
-
-<!-- Backdrop overlay — click to close sidebar -->
-<div
-  class="nav-overlay"
-  class:visible={sidebarOpen}
-  on:click={() => (sidebarOpen = false)}
-  role="presentation"
-  aria-hidden="true"
-></div>
-
-<div class="page">
-  <aside class="nav" class:open={sidebarOpen} on:click={closeOnNavLink}>
-    <button class="nav-close-btn" aria-label="Close navigation" on:click|stopPropagation={() => (sidebarOpen = false)}>✕</button>
-
-    <a href="/" class="brand" aria-label="Home">
-      <div class="dot"></div>
-      <div>
-        <div class="eyebrow">D365FO helper</div>
-        <h1>FnO Navigator</h1>
-      </div>
+{#snippet links()}
+  {#each NAV as { href, label, icon, here }}
+    <a {href} aria-current={here(page.url.pathname) ? 'page' : undefined}>
+      <svg viewBox="0 0 20 20" aria-hidden="true"><path d={icon} /></svg>
+      {label}
     </a>
+  {/each}
+{/snippet}
 
-    <div class="nav-search">
-      <input
-        type="text"
-        placeholder="Table or problem ( / )"
-        bind:value={search}
-        bind:this={searchInput}
-        on:keydown={onSearchKeydown}
-        aria-label="Search flows, stages, menu paths, tables and problems"
-      />
-      {#if search}
-        <button class="nav-search-clear" on:click={() => (search = '')} aria-label="Clear search">
-          ✕
-        </button>
-      {/if}
-    </div>
+<a class="skip" href="#content">Skip to content</a>
 
-    <div class="flow-list">
-      {#if groupedFlows.length === 0 && stageHits.length === 0 && tableHits.length === 0 && problemHits.length === 0}
-        <div class="mini" style="padding: 8px 4px;">Nothing matches "{search}".</div>
-      {:else}
-        {#each groupedFlows as group}
-          <div class="flow-group" data-module={group.module}>
-            <div class="flow-group-label">{group.module}</div>
-            {#each group.flows as flow}
-              <a
-                href="/flow/{flow.id}/{flow.stages[0].id}"
-                class:selected={flow.id === currentFlowId}
-                data-module={flow.module}
-                aria-label="Open {flow.title}"
-              >
-                <span class="flow-list-dot"></span>
-                <div class="flow-list-text">
-                  <span>{flow.title}</span>
-                  <small>{flow.summary}</small>
-                </div>
-              </a>
-            {/each}
-          </div>
-        {/each}
-        {#if stageHits.length}
-          <div class="flow-group">
-            <div class="flow-group-label">Stages</div>
-            {#each stageHits.slice(0, STAGE_LIMIT) as hit}
-              <a href="/flow/{hit.flow.id}/{hit.stage.id}" data-module={hit.flow.module}>
-                <span class="flow-list-dot"></span>
-                <div class="flow-list-text">
-                  <span>{hit.stage.title}</span>
-                  <small>{hit.menuPath ? hit.menuPath.split(' > ').slice(-2).join(' > ') : hit.flow.title}</small>
-                </div>
-              </a>
-            {/each}
-          </div>
-        {/if}
-        {#if tableHits.length}
-          <div class="flow-group">
-            <div class="flow-group-label">Tables</div>
-            {#each tableHits.slice(0, TABLE_LIMIT) as name}
-              <a href={tableHref(name)}>
-                <span class="flow-list-dot"></span>
-                <div class="flow-list-text">
-                  <span>{name}</span>
-                  <small>{tableDefs[name]?.module ?? 'Table'}</small>
-                </div>
-              </a>
-            {/each}
-            {#if tableHits.length > TABLE_LIMIT}
-              <div class="mini search-more">{tableHits.length - TABLE_LIMIT} more — keep typing</div>
-            {/if}
-          </div>
-        {/if}
-        {#if problemHits.length}
-          <div class="flow-group">
-            <div class="flow-group-label">Problems</div>
-            {#each problemHits.slice(0, PROBLEM_LIMIT) as hit}
-              <a href={problemHref(hit)} data-module={hit.item.flow.module} title={hit.text}>
-                <span class="flow-list-dot"></span>
-                <div class="flow-list-text">
-                  <span class="problem-text">{hit.text}</span>
-                  <small>{hit.item.stage.title} · {hit.item.flow.title}</small>
-                </div>
-              </a>
-            {/each}
-            {#if problemHits.length > PROBLEM_LIMIT}
-              <div class="mini search-more">{problemHits.length - PROBLEM_LIMIT} more — keep typing</div>
-            {/if}
-          </div>
-        {/if}
-      {/if}
-    </div>
-
-    <a href="/tables" class="nav-link" class:selected={isTablesPage && !isFindPage}>
-      <span class="nav-link-icon">⬡</span>
-      <span>Table Reference</span>
-      <span class="nav-link-count" title="{tableCount} tables">{tableCount}</span>
+<header class="bar">
+  <div class="bar-in">
+    <a href="/" class="brand" aria-label="FnO Navigator, home">
+      <svg viewBox="0 0 32 32" aria-hidden="true">
+        <path d="M4 25h8c4 0 4-18 8-18h8" />
+        <circle cx="16" cy="16" r="5" />
+      </svg>
+      FnO Navigator
     </a>
+    <nav class="top-nav" aria-label="Main">{@render links()}</nav>
+    <button type="button" class="open-search" onclick={openSearch} aria-label="Search">
+      <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5.75" /><path d="m13 13 4.5 4.5" /></svg>
+      <span>Search</span>
+      <kbd>/</kbd>
+    </button>
+    <button type="button" class="theme" onclick={toggleTheme} aria-label={isLight ? 'Switch to dark mode' : 'Switch to light mode'}>
+      <svg viewBox="0 0 20 20" aria-hidden="true">
+        {#if isLight}
+          <path d="M16.5 11.6A6.8 6.8 0 0 1 8.4 3.5a6.8 6.8 0 1 0 8.1 8.1Z" />
+        {:else}
+          <circle cx="10" cy="10" r="3.4" /><path d="M10 2v2M10 16v2M2 10h2M16 10h2M4.3 4.3l1.4 1.4M14.3 14.3l1.4 1.4M4.3 15.7l1.4-1.4M14.3 5.7l1.4-1.4" />
+        {/if}
+      </svg>
+    </button>
+  </div>
+</header>
 
-    <a href="/find" class="nav-link" class:selected={isFindPage}>
-      <span class="nav-link-icon">⇢</span>
-      <span>Find Table Path</span>
-    </a>
-  </aside>
+<main class="page" id="content" tabindex="-1">
+  {@render children()}
+</main>
 
-  <main class="content">
-    <slot />
-  </main>
-</div>
+<nav class="bottom-nav" aria-label="Main">{@render links()}</nav>
 
-<button class="theme-toggle" on:click={toggleTheme} aria-label="Toggle theme" title={isLight ? 'Switch to dark mode' : 'Switch to light mode'}>
-  {#if isLight}☾{:else}☀{/if}
-</button>
+<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
+<dialog bind:this={dialog} aria-label="Search" onclick={(e) => { if (e.target === dialog) dialog.close() }}>
+  <div class="dialog-in">
+    <SiteSearch id="site-search" bind:this={search} onpick={() => dialog.close()} />
+  </div>
+</dialog>
 
 <style>
-  /* Mobile-only theme toggle inside the top bar (DESIGN.md: move theme
-     toggle INTO the top bar on mobile — it overlapped the TOC pills) */
-  .theme-toggle-mobile { display: none; }
-
-  .search-more { padding: 4px 8px; }
-  .flow-list-text span { overflow-wrap: anywhere; }
-  .flow-list-text .problem-text {
-    display: -webkit-box;
-    -webkit-box-orient: vertical;
-    -webkit-line-clamp: 4;
-    line-clamp: 4;
-    overflow: hidden;
-    white-space: normal;
+  .skip {
+    position: absolute;
+    z-index: 100;
+    left: 12px;
+    top: -60px;
+    padding: 10px 16px;
+    border-radius: var(--r);
+    background: var(--btn-bg);
+    color: var(--btn-text);
   }
-
-  .nav-link-count {
-    margin-left: auto;
-    font-size: 11px;
-    background: var(--clr-surface-raised);
-    color: var(--clr-text-muted);
-    padding: 1px 7px;
-    border-radius: var(--r-pill, 6px);
+  .skip:focus {
+    top: 10px;
   }
-
-  /* Fixed top-right theme toggle (desktop only; mobile uses the top bar) */
-  .theme-toggle {
-    position: fixed;
-    top: 14px;
-    right: 16px;
-    z-index: 300;
-    width: 32px;
-    height: 32px;
+  main:focus {
+    outline: none;
+  }
+  svg {
+    width: 20px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.8;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    flex: none;
+  }
+  .bar {
+    position: sticky;
+    z-index: 50;
+    top: 0;
+    height: var(--bar-h);
+    border-bottom: 1px solid var(--clr-border-subtle);
+    background: var(--clr-bg);
+  }
+  .bar-in {
     display: flex;
     align-items: center;
-    justify-content: center;
-    background: var(--clr-surface);
-    border: 1px solid var(--clr-border);
-    border-radius: 6px;
-    color: var(--clr-text-muted);
-    font-size: 15px;
-    cursor: pointer;
-    transition: border-color 0.15s, color 0.15s;
-    font-family: inherit;
-    line-height: 1;
+    gap: 14px;
+    max-width: 1320px;
+    height: 100%;
+    margin: 0 auto;
+    padding: 0 32px;
   }
-
-  .theme-toggle:hover {
-    border-color: var(--clr-border-accent);
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-right: 18px;
+    color: var(--clr-text);
+    font-size: 19px;
+    font-weight: 700;
+    letter-spacing: -0.01em;
+    text-decoration: none;
+    white-space: nowrap;
+  }
+  .brand svg {
+    width: 30px;
+    stroke: #2f86eb;
+    stroke-width: 4;
+  }
+  .brand circle {
+    fill: var(--clr-bg);
+    stroke: var(--clr-text);
+    stroke-width: 3;
+  }
+  .top-nav {
+    display: flex;
+    align-self: stretch;
+    gap: 4px;
+    margin-right: auto;
+  }
+  .top-nav a {
+    display: flex;
+    align-items: center;
+    padding: 0 14px;
+    border-bottom: 3px solid transparent;
+    border-top: 3px solid transparent;
+    color: var(--clr-text-muted);
+    font-weight: 600;
+    text-decoration: none;
+  }
+  .top-nav svg {
+    display: none;
+  }
+  .top-nav a:hover {
     color: var(--clr-text);
   }
+  .top-nav a[aria-current] {
+    border-bottom-color: var(--clr-text);
+    color: var(--clr-text);
+  }
+  .open-search,
+  .theme {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    height: 40px;
+    border: 1px solid var(--clr-border);
+    border-radius: var(--r);
+    background: var(--clr-bg);
+    color: var(--clr-text-muted);
+  }
+  .open-search {
+    width: 260px;
+    padding: 0 10px 0 12px;
+  }
+  .theme {
+    justify-content: center;
+    width: 40px;
+  }
+  .open-search:hover,
+  .theme:hover {
+    border-color: var(--clr-text-muted);
+    color: var(--clr-text);
+  }
+  kbd {
+    margin-left: auto;
+    padding: 0 8px;
+    border: 1px solid var(--clr-border);
+    border-radius: 4px;
+    font: 14px/22px var(--mono);
+  }
+  .bottom-nav {
+    display: none;
+  }
 
-  @media (max-width: 900px) {
-    .theme-toggle { display: none; }
-    .theme-toggle-mobile {
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      width: 40px;
-      height: 40px;
-      margin-left: auto;
-      background: var(--clr-surface);
-      border: 1px solid var(--clr-border);
-      border-radius: 6px;
-      color: var(--clr-text-muted);
-      font-size: 16px;
-      cursor: pointer;
-      font-family: inherit;
-      line-height: 1;
+  dialog {
+    width: min(720px, calc(100vw - 24px));
+    max-width: none;
+    max-height: none;
+    margin: 10vh auto 0;
+    padding: 0;
+    border: 1px solid var(--clr-border);
+    border-radius: 10px;
+    background: var(--clr-bg);
+    color: var(--clr-text);
+    box-shadow: var(--shadow);
+  }
+  dialog::backdrop {
+    background: rgba(8, 10, 12, 0.6);
+  }
+  .dialog-in {
+    padding: 14px;
+  }
+  dialog :global(.results) {
+    max-height: calc(76vh - 100px);
+  }
+
+  @media (max-width: 720px) {
+    .bar-in {
+      gap: 10px;
+      padding: 0 12px 0 16px;
     }
-    .theme-toggle-mobile:hover { color: var(--clr-text); }
+    .brand {
+      margin-right: auto;
+    }
+    .top-nav,
+    .open-search span,
+    kbd {
+      display: none;
+    }
+    .open-search,
+    .theme {
+      justify-content: center;
+      width: 44px;
+      height: 44px;
+      padding: 0;
+    }
+    .bottom-nav {
+      position: fixed;
+      z-index: 50;
+      inset: auto 0 0;
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      padding-bottom: env(safe-area-inset-bottom, 0);
+      border-top: 1px solid var(--clr-border-subtle);
+      background: var(--clr-bg);
+    }
+    .bottom-nav a {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 3px;
+      padding: 9px 0 8px;
+      border-top: 3px solid transparent;
+      color: var(--clr-text-muted);
+      font-size: 13px;
+      font-weight: 600;
+      line-height: 1.2;
+      text-decoration: none;
+    }
+    .bottom-nav a[aria-current] {
+      border-top-color: var(--clr-text);
+      color: var(--clr-text);
+    }
+    dialog {
+      margin-top: 8px;
+    }
+    .dialog-in {
+      padding: 10px;
+    }
   }
 </style>

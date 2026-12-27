@@ -1,13 +1,8 @@
 <script>
-  // ScrollTop.svelte — zero-dep scroll-to-top FAB (UX round 2 #3).
-  // Appears after 300px of scroll, hidden at top; reduced-motion → instant.
   import { onMount } from 'svelte'
   let visible = false
-  let lastY = 0
   function onScroll() {
-    const y = window.scrollY
-    visible = y > 300
-    lastY = y
+    visible = window.scrollY > 900
   }
   function reducedMotion() {
     return window.matchMedia('(prefers-reduced-motion: reduce)').matches
@@ -34,29 +29,32 @@
 <style>
   .scroll-top {
     position: fixed;
+    z-index: 45;
     right: 20px;
-    bottom: 96px; /* above the graph pane zoom group (right:14 bottom:14) and the mobile bar */
-    z-index: 120;
-    width: 40px;
-    height: 40px;
-    display: grid;
-    place-items: center;
-    border-radius: 50%;
+    bottom: 24px;
+    width: 44px;
+    height: 44px;
     border: 1px solid var(--clr-border);
-    background: var(--toolbar-bg, rgba(13, 17, 23, 0.72));
-    color: var(--clr-text-muted);
-    font-size: 18px;
-    line-height: 1;
-    cursor: pointer;
-    box-shadow: 0 4px 20px rgba(0, 0, 0, 0.35);
+    border-radius: var(--r);
+    background: var(--clr-bg);
+    color: var(--clr-text);
+    font-size: 19px;
     opacity: 0;
-    transform: translateY(8px);
     pointer-events: none;
-    transition: opacity 0.2s, transform 0.2s, border-color 0.15s, color 0.15s;
+    transition: opacity 0.15s;
   }
-  .scroll-top:hover { border-color: var(--clr-border-accent); color: var(--clr-text); }
-  .scroll-top.visible { opacity: 1; transform: translateY(0); pointer-events: auto; }
-  :global(html.light) .scroll-top {
-    /* solid surface in light (DESIGN.md rule 9) — token switches in html.light */
+  .scroll-top:hover {
+    border-color: var(--clr-text-muted);
+    background: var(--clr-surface);
+  }
+  .scroll-top.visible {
+    opacity: 1;
+    pointer-events: auto;
+  }
+  @media (max-width: 720px) {
+    .scroll-top {
+      right: 14px;
+      bottom: calc(78px + env(safe-area-inset-bottom, 0px));
+    }
   }
 </style>
