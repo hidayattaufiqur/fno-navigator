@@ -660,12 +660,14 @@ export const flows: Flow[] = [
             url: 'https://learn.microsoft.com/dynamics365/supply-chain/procurement/purchase-requisitions-overview'
           }
         ],
-        pitfalls: ['Financial dimensions missing', 'Catalog access not set'],
+        pitfalls: ['Financial dimensions missing', 'Catalog access not set',
+          'PurchReqTableHistory stays empty after a plain save: rows arrive when a version is archived, during workflow approval or a change request',
+        ],
         prerequisites: ['Vendors and products released', 'Financial dimensions'],
         tables: ['PurchReqTable', 'PurchReqLine', 'VendTable', 'DimensionAttributeValueCombination', 'PurchReqTableHistory'],
         impact: {
-          creates: ['PurchReqTable', 'PurchReqLine', 'PurchReqTableHistory'],
-          doesNot: ['PurchTable', 'VendTrans'],
+          creates: ['PurchReqTable', 'PurchReqLine'],
+          doesNot: ['PurchTable', 'VendTrans', 'PurchReqTableHistory'],
         },
         approvals: ['Requisition approval workflow']
       },
@@ -681,12 +683,15 @@ export const flows: Flow[] = [
             url: 'https://learn.microsoft.com/dynamics365/supply-chain/procurement/purchase-order-overview'
           }
         ],
-        pitfalls: ['Vendor delivery terms missing', 'Ordering vendor and invoice vendor confused — OrderAccount and InvoiceAccount are separate FKs and may point at different vendors'],
+        pitfalls: ['Vendor delivery terms missing', 'Ordering vendor and invoice vendor confused — OrderAccount and InvoiceAccount are separate FKs and may point at different vendors',
+          'A line for a stocked item writes InventTrans with receipt status Ordered as soon as it is saved. With change management on, that waits until the order is approved',
+          'PurchStatus says Open order from the start; approval and confirmation show in PurchTable.DocumentState',
+        ],
         prerequisites: ['Vendor, terms, charges, taxes'],
-        tables: ['PurchTable', 'PurchLine', 'VendTable', 'TaxGroupHeading', 'MarkupAutoTable', 'AgreementHeader', 'AgreementLine', 'PurchTableHistory', 'PurchLineHistory'],
+        tables: ['PurchTable', 'PurchLine', 'VendTable', 'TaxGroupHeading', 'MarkupAutoTable', 'AgreementHeader', 'AgreementLine', 'PurchTableHistory', 'PurchLineHistory', 'InventTrans', 'VendPurchOrderJour'],
         impact: {
-          creates: ['PurchTable', 'PurchLine', 'PurchTableHistory', 'PurchLineHistory'],
-          doesNot: ['VendTrans', 'InventTrans', 'VendPackingSlipJour'],
+          creates: ['PurchTable', 'PurchLine', 'InventTrans'],
+          doesNot: ['PurchTableHistory', 'VendTrans', 'VendPackingSlipJour'],
         },
         relations: [
           {
@@ -727,9 +732,12 @@ export const flows: Flow[] = [
       {
         id: 'confirm',
         title: 'Confirm Purchase Order',
-        description: 'Confirm the approved PO as a document action, then print/send it to the supplier; confirmation advances PurchStatus on PurchTable to Backorder. This build has no PurchConfirmJour/PurchConfirmTrans confirmation journal, so confirmation is not a posted journal row — the sales-side CustConfirmJour split does not transfer here. Where purchase order change management is enabled, amendments are versioned history rows and may require reapproval or reconfirmation; check the configured policy.',
+        description: 'Confirm the approved order and send it to the supplier. Each confirmation writes one VendPurchOrderJour row and moves PurchTable.DocumentState to Confirmed. There is no confirmation line table: unlike the sales side, the lines stay in PurchLine. With change management on, an amended order is versioned and needs approval and confirmation again.',
         roles: ['Buyer'],
-        menuPaths: ['Procurement and sourcing > Purchase orders > All purchase orders'],
+        menuPaths: [
+          'Procurement and sourcing > Purchase orders > All purchase orders',
+          'Procurement and sourcing > Purchase orders > Purchase order confirmation > Purchase order confirmations',
+        ],
         docs: [
           {
             title: 'Purchase orders overview',
@@ -737,15 +745,16 @@ export const flows: Flow[] = [
           }
         ],
         pitfalls: [
-          'Confirmation modelled as a posted journal — no PurchConfirmJour/PurchConfirmTrans exists in this build',
-          'Confirmed but never sent: PurchStatus advancing does not prove the supplier received the order',
+          'Looking for confirmed lines: the journal is header only (VendPurchOrderJour); use PurchLine, or PurchLineHistory when versions are kept',
+          'Confirmed does not mean sent: DocumentState changes even when no document reached the supplier',
           'Post-confirmation amendment without change management reruns approval — where change management is on, each version is a PurchTableHistory/PurchLineHistory row',
+          'A product receipt or invoice cannot be posted while DocumentState is not Confirmed',
         ],
         prerequisites: ['PO approved', 'Print management / vendor contact destination'],
-        tables: ['PurchTable', 'PurchLine', 'PurchTableHistory', 'PurchLineHistory'],
+        tables: ['PurchTable', 'PurchLine', 'PurchTableHistory', 'PurchLineHistory', 'VendPurchOrderJour'],
         impact: {
-          creates: [],
-          doesNot: ['VendPackingSlipJour', 'VendTrans'],
+          creates: ['VendPurchOrderJour'],
+          doesNot: ['VendPackingSlipJour', 'VendTrans', 'InventTrans'],
         },
         relations: [
           {
@@ -762,6 +771,13 @@ export const flows: Flow[] = [
             badge: 'declared FK',
             note: 'Line-level version history attaches to the header version by PurchId (AOT relation exists); the line number itself has no declared relation — pairing it with PurchLine.LineNumber is a business-key match',
           },
+          {
+            from: 'VendPurchOrderJour',
+            to: 'PurchTable',
+            fields: ['VendPurchOrderJour.PurchId = PurchTable.PurchId'],
+            badge: 'declared FK',
+            note: 'One row per confirmation, so an order that was changed and confirmed again has several',
+          },
         ],
       },
       {
@@ -776,12 +792,15 @@ export const flows: Flow[] = [
             url: 'https://learn.microsoft.com/dynamics365/supply-chain/procurement/product-receipt-against-purchase-orders'
           }
         ],
-        pitfalls: ['Unit mismatch vs invoice'],
+        pitfalls: ['Unit mismatch vs invoice',
+          'The receipt can post to the ledger: it does when VendParameters.PostPackingSlip is on, and always for standard cost and moving average items',
+          'The receipt updates the InventTrans row of the PO line from Ordered to Received; a second row appears only when a partial receipt splits it',
+        ],
         prerequisites: ['Item model group', 'Unit conversions'],
-        tables: ['PurchTable', 'PurchLine', 'VendPackingSlipJour', 'VendPackingSlipTrans', 'InventTrans'],
+        tables: ['PurchTable', 'PurchLine', 'VendPackingSlipJour', 'VendPackingSlipTrans', 'InventTrans', 'VendPackingSlipVersion'],
         impact: {
-          creates: ['VendPackingSlipJour', 'VendPackingSlipTrans', 'InventTrans'],
-          doesNot: ['VendTrans', 'VendSettlement', 'GeneralJournalEntry'],
+          creates: ['VendPackingSlipJour', 'VendPackingSlipTrans', 'VendPackingSlipVersion'],
+          doesNot: ['VendTrans', 'VendInvoiceJour', 'VendSettlement'],
         },
         relations: [
           {
@@ -811,12 +830,13 @@ export const flows: Flow[] = [
           'Invoice match variance exceeds the configured tolerance or is blocked by policy',
           'VendInvoiceTrans.LineNum is a decimal LineNum, not the PO line number — match PO lines on PurchID + PurchaseLineLineNumber, and it is a field match, not a declared FK',
           'Active matching setup precedence is not documented here: confirm the effective policy in the target environment before diagnosing a failed match',
+          'The amount still to pay is in VendTransOpen; VendTrans keeps the original invoice amount',
         ],
         prerequisites: ['Vendor posting profiles', 'Tax groups', 'Invoice matching policy and tolerances'],
-        tables: ['VendInvoiceJour', 'VendInvoiceTrans', 'VendTrans', 'TaxTrans', 'SubledgerVoucherGeneralJournalEntry', 'GeneralJournalEntry', 'GeneralJournalAccountEntry', 'VendInvoiceInfoTable', 'VendInvoiceInfoLine', 'PurchTable', 'PurchLine', 'VendTable', 'VendItemMatchingPolicy', 'VendInvoiceMatching', 'VendParameters'],
+        tables: ['VendInvoiceJour', 'VendInvoiceTrans', 'VendTrans', 'TaxTrans', 'SubledgerVoucherGeneralJournalEntry', 'GeneralJournalEntry', 'GeneralJournalAccountEntry', 'VendInvoiceInfoTable', 'VendInvoiceInfoLine', 'PurchTable', 'PurchLine', 'VendTable', 'VendItemMatchingPolicy', 'VendInvoiceMatching', 'VendParameters', 'VendTransOpen'],
         impact: {
-          creates: ['VendInvoiceJour', 'VendInvoiceTrans', 'VendTrans', 'TaxTrans', 'SubledgerVoucherGeneralJournalEntry', 'GeneralJournalEntry', 'GeneralJournalAccountEntry'],
-          doesNot: ['VendPackingSlipJour', 'InventTrans', 'VendSettlement'],
+          creates: ['VendInvoiceJour', 'VendInvoiceTrans', 'VendTrans', 'VendTransOpen', 'TaxTrans', 'SubledgerVoucherGeneralJournalEntry', 'GeneralJournalEntry', 'GeneralJournalAccountEntry'],
+          doesNot: ['VendPackingSlipJour', 'VendSettlement', 'BankAccountTrans'],
         },
         relations: [
           {
@@ -955,11 +975,12 @@ export const flows: Flow[] = [
           'Settlement parameters wrong',
           'Open-item state lives in VendTransOpen, not on VendTrans — VendTrans has Closed, there is no Open field',
           'Payment proposal and manual journal are different entry routes; a proposal not transferred/posted leaves the journal unposted',
+          'No BankAccountTrans row is expected when the offset account is a ledger account instead of a bank account',
         ],
         prerequisites: ['Bank account', 'Method of payment', 'Vendor terms'],
-        tables: ['VendTrans', 'VendTransOpen', 'VendSettlement', 'LedgerJournalTable', 'LedgerJournalTrans', 'BankAccountTable', 'BankAccountTrans'],
+        tables: ['VendTrans', 'VendTransOpen', 'VendSettlement', 'LedgerJournalTable', 'LedgerJournalTrans', 'BankAccountTable', 'BankAccountTrans', 'GeneralJournalEntry'],
         impact: {
-          creates: ['LedgerJournalTable', 'LedgerJournalTrans', 'VendSettlement', 'VendTrans', 'BankAccountTrans'],
+          creates: ['LedgerJournalTable', 'LedgerJournalTrans', 'VendTrans', 'VendSettlement', 'BankAccountTrans', 'GeneralJournalEntry'],
           doesNot: ['VendInvoiceJour', 'PurchTable'],
         },
         relations: [
@@ -8060,6 +8081,55 @@ export const tableDefs: Record<string, TableDef> = {
       { name: "ReqFirmDate", type: "Date", note: "EDT ReqFirmDate." },
       { name: "ReqFirmUserId", type: "String", note: "EDT ReqFirmUserId." },
       { name: "ReqPlanId", type: "String", note: "EDT ReqPlanId." },
+    ],
+  },
+
+  VendPurchOrderJour: {
+    name: "VendPurchOrderJour",
+    description: "One row is a posted confirmation of a purchase order for a vendor, written when the purchase order confirmation journal is posted.",
+    module: "Procurement and Sourcing",
+    fields: [
+      { name: "PurchId", type: "String", fkTarget: "PurchTable.PurchId", note: "Purchase order this confirmation journal row belongs to." },
+      { name: "PurchOrderDocNum", type: "String", note: "Confirmation document number built from the purchase order ID and its version." },
+      { name: "OrderAccount", type: "String", fkTarget: "VendTable.AccountNum", note: "Vendor account the confirmed purchase order is placed with." },
+      { name: "PurchOrderDate", type: "Date", note: "Date of the confirmed purchase order." },
+      { name: "Qty", type: "Real", note: "Total ordered quantity on the confirmed purchase order." },
+      { name: "Amount", type: "Real", note: "Document currency amount of the confirmed purchase order." },
+      { name: "SumTax", type: "Real", note: "Total tax amount on the confirmed purchase order." },
+      { name: "SumLineDisc", type: "Real", note: "Total line discount amount on the confirmed purchase order." },
+      { name: "ExchRate", type: "Real", note: "Exchange rate used for the confirmed purchase order." },
+      { name: "PurchTableVersion", type: "Int64", fkTarget: "PurchTableVersion.RecId", note: "Version snapshot of the purchase order this confirmation was created from." },
+    ],
+  },
+
+  VendPackingSlipVersion: {
+    name: "VendPackingSlipVersion",
+    description: "One row is a version of a vendor packing slip recorded when a product receipt is posted.",
+    module: "Procurement and Sourcing",
+    fields: [
+      { name: "VendPackingSlipJour", type: "Int64", fkTarget: "VendPackingSlipJour.RecId", note: "Vendor packing slip journal record this version belongs to." },
+      { name: "InternalPackingSlipId", type: "String", note: "Internal packing slip identifier for the receipt." },
+      { name: "Qty", type: "Real", note: "Delivered quantity recorded on this packing slip version." },
+      { name: "VersionDateTime", type: "UtcDateTime", note: "Date and time the packing slip version was recorded." },
+      { name: "LedgerVoucher", type: "String", note: "Ledger voucher generated by posting this packing slip version." },
+      { name: "CostLedgerVoucher", type: "String", note: "Inventory cost ledger voucher for the receipt." },
+      { name: "InterCompanyLedgerVoucher", type: "String", note: "Intercompany ledger voucher for the receipt, if any." },
+      { name: "AccountingDate", type: "Date", note: "Accounting date used for the packing slip version." },
+      { name: "Volume", type: "Real", note: "Total volume of goods on the packing slip version." },
+      { name: "Weight", type: "Real", note: "Total weight of goods on the packing slip version." },
+    ],
+  },
+
+  PurchTableVersion: {
+    name: "PurchTableVersion",
+    description: "One row is a saved version of a purchase order header, created when version tracking records changes to the order.",
+    module: "Procurement and Sourcing",
+    fields: [
+      { name: "PurchId", type: "String", note: "Purchase order the version belongs to." },
+      { name: "PurchIdDataAreaId", type: "String", note: "Legal entity of the purchase order." },
+      { name: "VersionDateTime", type: "UtcDateTime", note: "Date and time the version was saved." },
+      { name: "Proforma", type: "Enum", note: "Whether the version is a proforma purchase order." },
+      { name: "IsArchived", type: "Enum", note: "Whether the version has been archived." },
     ],
   },
 }
