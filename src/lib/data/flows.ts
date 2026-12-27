@@ -1676,16 +1676,25 @@ export const flows: Flow[] = [
         title: 'Project Quotation',
         description: 'Scope and price the project quotation, complete its approval workflow, then confirm it from Periodic > Quotations and transfer some or all lines to a new or existing project; where needed, copy the quotation to a project forecast.',
         roles: ['Project', 'Sales'],
-        menuPaths: ['Project management and accounting > Quotations > Project quotations'],
+        menuPaths: [
+          'Project management and accounting > Quotations > Project quotations',
+          'Project management and accounting > Periodic > Quotations > Confirm quotation',
+        ],
         docs: [
           {
             title: 'Project quotations',
             url: 'https://learn.microsoft.com/dynamics365/project-operations/prod-pma/project-quotations'
           }
         ],
-        pitfalls: ['Funding source not set', 'Category setup incomplete'],
+        pitfalls: ['Funding source not set', 'Category setup incomplete',
+          'Transfer to a new project creates the ProjTable row; confirming the quotation alone does not',
+        ],
         prerequisites: ['Project groups', 'Categories', 'Funding sources'],
-        tables: ['ProjTable', 'SalesQuotationTable', 'ProjGroup', 'ProjFundingSource', 'ProjInvoiceTable'],
+        tables: ['ProjTable', 'SalesQuotationTable', 'ProjGroup', 'ProjFundingSource', 'ProjInvoiceTable', 'SalesQuotationLine'],
+        impact: {
+          creates: ['SalesQuotationTable', 'SalesQuotationLine', 'ProjTable'],
+          doesNot: ['ProjInvoiceJour', 'ProjCostTrans', 'ProjEmplTrans'],
+        },
         relations: [
           {
             from: 'SalesQuotationTable',
@@ -1700,6 +1709,13 @@ export const flows: Flow[] = [
             fields: ['SalesQuotationTable.ProjInvoiceProjId = ProjInvoiceTable.ProjInvoiceProjId'],
             badge: 'declared FK',
             note: 'Project quotation references its project billing contract.',
+          },
+          {
+            from: 'SalesQuotationLine',
+            to: 'SalesQuotationTable',
+            fields: ['SalesQuotationLine.QuotationId = SalesQuotationTable.QuotationId'],
+            badge: 'declared FK',
+            note: 'The lines that are priced and then transferred to the project or its forecast',
           },
         ],
         approvals: ['Quote approval workflow']
@@ -1716,9 +1732,15 @@ export const flows: Flow[] = [
             url: 'https://learn.microsoft.com/dynamics365/project-operations/prod-pma/project-contracts'
           }
         ],
-        pitfalls: ['WBS not published', 'Funding rules incomplete'],
+        pitfalls: ['WBS not published', 'Funding rules incomplete',
+          'A fixed-price project without a linked revenue recognition project (ProjWIPTable) cannot recognize revenue later',
+        ],
         prerequisites: ['Project type', 'Project contract', 'Funding rules', 'Forecasts and budgets', 'WBS'],
-        tables: ['ProjTable', 'ProjInvoiceTable', 'ProjFundingSource', 'ProjPlanVersion', 'ProjPlanVersionDetail', 'ProjLineProperty'],
+        tables: ['ProjTable', 'ProjInvoiceTable', 'ProjFundingSource', 'ProjPlanVersion', 'ProjPlanVersionDetail', 'ProjLineProperty', 'ProjGroup', 'ProjWIPTable'],
+        impact: {
+          creates: ['ProjInvoiceTable', 'ProjFundingSource', 'ProjTable', 'ProjPlanVersion', 'ProjPlanVersionDetail'],
+          doesNot: ['ProjProposalJour', 'ProjInvoiceJour', 'ProjCostTrans'],
+        },
         relations: [
           {
             from: 'ProjFundingSource',
@@ -1741,6 +1763,13 @@ export const flows: Flow[] = [
             badge: 'declared FK',
             note: 'Plain AxTableRelation field constraint (an association, not an AxTableRelationForeignKey): plan-version detail links to the task hierarchy in ProjPlanVersion.',
           },
+          {
+            from: 'ProjWIPTable',
+            to: 'ProjTable',
+            fields: ['ProjWIPTable.ProjId = ProjTable.ProjId'],
+            badge: 'declared FK',
+            note: 'The revenue recognition project behind a fixed-price project',
+          },
         ],
       },
       {
@@ -1748,16 +1777,30 @@ export const flows: Flow[] = [
         title: 'Execute & Track',
         description: 'Capture hours, expenses, and item consumption; complete required review, approval, and posting so project actuals are available for tracking and billing. Materials may flow through item requirements, purchase orders, and packing slips.',
         roles: ['Project'],
-        menuPaths: ['Project management and accounting > Timesheets > All timesheets'],
+        menuPaths: [
+          'Project management and accounting > Timesheets > All timesheets',
+          'Project management and accounting > Periodic > Timesheets > Post all approved timesheets',
+          'Project management and accounting > Journals > Hour',
+          'Project management and accounting > Journals > Expense',
+          'Project management and accounting > Journals > Item',
+          'Project management and accounting > Transactions > Posted project transactions',
+        ],
         docs: [
           {
             title: 'Project transactions overview',
             url: 'https://learn.microsoft.com/dynamics365/project-operations/prod-pma/overview-project-management-accounting'
           }
         ],
-        pitfalls: ['Category validation failing', 'Resource not assigned', 'Transactions not approved or posted'],
+        pitfalls: ['Category validation failing', 'Resource not assigned', 'Transactions not approved or posted',
+          'Hours missing on the project: a saved or submitted timesheet stays in TSTimesheet* tables, and ProjEmplTrans rows come only when it is approved and posted',
+          'The batch job that posts timesheets skips a timesheet that fails the budget check',
+        ],
         prerequisites: ['Categories allowed on project', 'Worker setup'],
-        tables: ['ProjEmplTrans', 'ProjItemTrans', 'ProjCostTrans', 'HcmWorker', 'ProjCategory', 'ResResourceIdentifier'],
+        tables: ['ProjEmplTrans', 'ProjItemTrans', 'ProjCostTrans', 'HcmWorker', 'ProjCategory', 'ResResourceIdentifier', 'TSTimesheetTable', 'TSTimesheetLine', 'TSTimesheetTrans', 'ProjJournalTable', 'ProjJournalTrans'],
+        impact: {
+          creates: ['TSTimesheetTable', 'TSTimesheetLine', 'TSTimesheetTrans', 'ProjJournalTable', 'ProjJournalTrans', 'ProjEmplTrans', 'ProjCostTrans', 'ProjItemTrans'],
+          doesNot: ['ProjProposalJour', 'ProjInvoiceJour'],
+        },
         relations: [
           {
             from: 'ProjEmplTrans',
@@ -1779,7 +1822,21 @@ export const flows: Flow[] = [
             badge: 'declared FK',
             note: 'Posted employee transaction is associated with its project.',
             fields: ['ProjEmplTrans.ProjId = ProjTable.ProjId']
-          }
+          },
+          {
+            from: 'TSTimesheetLine',
+            to: 'TSTimesheetTable',
+            fields: ['TSTimesheetLine.TimesheetNbr = TSTimesheetTable.TimesheetNbr'],
+            badge: 'declared FK',
+            note: 'One line per project and activity on the timesheet',
+          },
+          {
+            from: 'ProjJournalTrans',
+            to: 'ProjJournalTable',
+            fields: ['ProjJournalTrans.JournalId = ProjJournalTable.JournalId'],
+            badge: 'declared FK',
+            note: 'Unposted hour and fee lines belong to a journal',
+          },
         ]
       },
       {
@@ -1787,16 +1844,29 @@ export const flows: Flow[] = [
         title: 'Invoice (On-account/Progress)',
         description: 'Create and review invoice proposals; posting creates the customer invoice. Time-and-material billing selects eligible project transactions, while fixed-price billing uses on-account transactions or billing schedules. Revenue recognition is a separate process in the next stage.',
         roles: ['Project', 'AR'],
-        menuPaths: ['Project management and accounting > Project invoices > Project invoice proposals', 'Project management and accounting > Periodic > Project invoices > Create project invoice proposals'],
+        menuPaths: [
+          'Project management and accounting > Project invoices > Project invoice proposals',
+          'Project management and accounting > Periodic > Project invoices > Create project invoice proposals',
+          'Project management and accounting > Periodic > Project invoices > Post project invoice proposals',
+          'Project management and accounting > Project invoices > Project invoices',
+        ],
         docs: [
           {
             title: 'Manage project invoice proposals',
             url: 'https://learn.microsoft.com/en-us/dynamics365/project-operations/invoicing/format-update-project-invoice-proposals'
           }
         ],
-        pitfalls: ['On-account setup missing', 'Retainage not configured'],
+        pitfalls: ['On-account setup missing', 'Retainage not configured',
+          'A proposal is not an invoice: ProjInvoiceJour gets its row only when the proposal is posted',
+          'Lines are split by transaction type (hours, expenses, items, on-account): a report on ProjInvoiceJour alone shows only headers',
+          'On-account lines need ProjOnAccTrans rows that exist already, for example from the quotation transfer or the contract; a proposal does not create them',
+        ],
         prerequisites: ['On-account setup', 'Funding rules'],
-        tables: ['ProjInvoiceTable', 'ProjInvoiceJour', 'ProjOnAccTrans'],
+        tables: ['ProjInvoiceTable', 'ProjInvoiceJour', 'ProjOnAccTrans', 'ProjProposalJour', 'ProjProposalEmpl', 'ProjProposalCost', 'ProjProposalItem', 'ProjProposalOnAcc', 'ProjInvoiceEmpl', 'ProjInvoiceCost', 'ProjInvoiceItem', 'ProjInvoiceOnAcc'],
+        impact: {
+          creates: ['ProjProposalJour', 'ProjProposalEmpl', 'ProjProposalCost', 'ProjProposalItem', 'ProjProposalOnAcc', 'ProjInvoiceJour', 'ProjInvoiceEmpl', 'ProjInvoiceCost', 'ProjInvoiceItem', 'ProjInvoiceOnAcc'],
+          doesNot: ['ProjOnAccTrans', 'ProjEmplTrans', 'ProjControlPeriodTrans'],
+        },
         relations: [
           {
             from: 'ProjInvoiceJour',
@@ -1804,6 +1874,27 @@ export const flows: Flow[] = [
             fields: ['ProjInvoiceJour.ProjInvoiceProjId = ProjInvoiceTable.ProjInvoiceProjId'],
             badge: 'declared FK',
             note: 'Posted project invoice journal references the project billing contract.',
+          },
+          {
+            from: 'ProjProposalJour',
+            to: 'ProjInvoiceTable',
+            fields: ['ProjProposalJour.ProjInvoiceProjId = ProjInvoiceTable.ProjInvoiceProjId'],
+            badge: 'declared FK',
+            note: 'A proposal is made per project contract',
+          },
+          {
+            from: 'ProjProposalEmpl',
+            to: 'ProjProposalJour',
+            fields: ['ProjProposalEmpl.ProposalId = ProjProposalJour.ProposalId'],
+            badge: 'declared FK',
+            note: 'Hour lines on the proposal; the cost, item and on-account tables link the same way',
+          },
+          {
+            from: 'ProjInvoiceEmpl',
+            to: 'ProjInvoiceJour',
+            fields: ['ProjInvoiceEmpl.ProjInvoiceId = ProjInvoiceJour.ProjInvoiceId', 'ProjInvoiceEmpl.InvoiceDate = ProjInvoiceJour.InvoiceDate'],
+            badge: 'declared FK',
+            note: 'Hour lines on the posted invoice; the other line tables link the same way',
           },
         ],
         approvals: ['Invoice approval workflow (optional)']
@@ -1813,16 +1904,27 @@ export const flows: Flow[] = [
         title: 'Revenue Recognition',
         description: "Use the project's cost-and-revenue profile and completion method to calculate and review revenue recognition, then post recognized revenue or deferrals. This is separate from invoice proposal posting.",
         roles: ['Controller'],
-        menuPaths: ['Project management and accounting > Periodic > Estimates > Create estimates', 'Project management and accounting > Periodic > Estimates > Calculate estimates'],
+        menuPaths: [
+          'Project management and accounting > Periodic > Revenue recognition > Create revenue recognition',
+          'Project management and accounting > Periodic > Revenue recognition > Calculate revenue recognition',
+          'Project management and accounting > Periodic > Revenue recognition > Post revenue recognition',
+        ],
         docs: [
           {
             title: 'Recognize project revenue',
             url: 'https://learn.microsoft.com/en-us/dynamics365/guidance/business-processes/project-to-profit-recognize-project-revenue'
           }
         ],
-        pitfalls: ['Schedule not set', 'Allocation method wrong', 'Cost-and-revenue profile or completion method missing'],
-        prerequisites: ['Cost-and-revenue profile', 'Completion method', 'Revenue recognition schedule', 'Project group rules'],
-        tables: ['ProjRevenueTrans', 'ProjCostTrans', 'SubledgerVoucherGeneralJournalEntry', 'ProjTable'],
+        pitfalls: ['Allocation method wrong', 'Cost-and-revenue profile or completion method missing',
+          'Create and calculate only fill ProjControlPeriodTable; ProjControlPeriodTrans and the ledger get rows when you post',
+          'Posting does nothing for a revenue recognition project that is already eliminated',
+        ],
+        prerequisites: ['Cost-and-revenue profile', 'Completion method', 'Revenue recognition project linked to the project', 'Project group rules'],
+        tables: ['ProjRevenueTrans', 'ProjCostTrans', 'SubledgerVoucherGeneralJournalEntry', 'ProjTable', 'ProjWIPTable', 'ProjControlPeriodTable', 'ProjControlPeriodTrans', 'GeneralJournalEntry'],
+        impact: {
+          creates: ['ProjControlPeriodTable', 'ProjControlPeriodTrans', 'SubledgerVoucherGeneralJournalEntry', 'GeneralJournalEntry'],
+          doesNot: ['ProjRevenueTrans', 'ProjCostTrans', 'ProjInvoiceJour'],
+        },
         relations: [
           {
             from: 'ProjRevenueTrans',
@@ -1837,7 +1939,21 @@ export const flows: Flow[] = [
             badge: 'field match — not a declared FK',
             note: 'Voucher-field match only; standard metadata has no AOT relation in either direction.',
             fields: ['ProjRevenueTrans.VoucherJournal = SubledgerVoucherGeneralJournalEntry.Voucher']
-          }
+          },
+          {
+            from: 'ProjControlPeriodTable',
+            to: 'ProjWIPTable',
+            fields: ['ProjControlPeriodTable.ProjId = ProjWIPTable.ProjId'],
+            badge: 'declared FK',
+            note: 'One row per period and version of the revenue recognition project',
+          },
+          {
+            from: 'ProjControlPeriodTrans',
+            to: 'ProjWIPTable',
+            fields: ['ProjControlPeriodTrans.ProjId = ProjWIPTable.ProjId'],
+            badge: 'declared FK',
+            note: 'The amounts that were posted for the revenue recognition project',
+          },
         ]
       }
     ],
@@ -8409,6 +8525,303 @@ export const tableDefs: Record<string, TableDef> = {
       { name: "OutputInventLocationId", type: "String", fkTarget: "InventLocation.InventLocationId", note: "Warehouse for the output." },
       { name: "OutputWMSLocationId", type: "String", note: "Location for the output." },
       { name: "IsWorkCell", type: "Enum", note: "Whether the group is a lean work cell." },
+    ],
+  },
+
+  TSTimesheetTable: {
+    name: "TSTimesheetTable",
+    description: "One timesheet header per worker and period, created when a worker saves a timesheet in timesheet entry.",
+    module: "Project Management and Accounting",
+    fields: [
+      { name: "TimesheetNbr", type: "String", fkTarget: "TSTimesheetApprovalSummary.TimesheetNbr", note: "Timesheet number identifying the worker's timesheet." },
+      { name: "Worker", type: "Int64", note: "Worker who owns and submits the timesheet." },
+      { name: "Resource", type: "Int64", note: "Bookable resource linked to the worker for this timesheet." },
+      { name: "PeriodFrom", type: "Date", note: "First date of the period covered by the timesheet." },
+      { name: "PeriodTo", type: "Date", note: "Last date of the period covered by the timesheet." },
+      { name: "ApprovalStatus", type: "Enum", note: "Current approval workflow state of the timesheet." },
+      { name: "PostStatus", type: "Enum", note: "Whether timesheet hours have been transferred or posted." },
+      { name: "ProjPeriodId", type: "String", fkTarget: "ProjPeriodTable.PeriodId", note: "Timesheet period that groups and controls this timesheet." },
+      { name: "SourceDocumentHeader", type: "Int64", fkTarget: "SourceDocumentHeader.RecId", note: "Source document header generated for the timesheet." },
+      { name: "IsWorkflowToBeResubmitted", type: "Enum", note: "Indicates the timesheet was returned and must be resubmitted." },
+    ],
+  },
+
+  TSTimesheetLine: {
+    name: "TSTimesheetLine",
+    description: "One timesheet line for a project, category and activity on a timesheet, created when a worker enters line details.",
+    module: "Project Management and Accounting",
+    fields: [
+      { name: "TimesheetNbr", type: "String", fkTarget: "TSTimesheetTable.TimesheetNbr", note: "Timesheet header this line belongs to." },
+      { name: "LineNum", type: "Real", note: "Line number ordering the lines of the timesheet." },
+      { name: "ProjId", type: "String", note: "Project the time on this line is charged to." },
+      { name: "ProjectDataAreaId", type: "String", note: "Legal entity that owns the project on this line." },
+      { name: "CategoryId", type: "String", note: "Project category classifying the work performed." },
+      { name: "ActivityNumber", type: "String", note: "Activity or task the time was spent on." },
+      { name: "Worker", type: "Int64", note: "Worker whose time is recorded on this line." },
+      { name: "Resource", type: "Int64", note: "Bookable resource related to the line." },
+      { name: "ApprovalStatus", type: "Enum", note: "Approval state of this timesheet line." },
+      { name: "LinePropertyId", type: "String", note: "Line property that determines how the line is charged, such as billable or non-billable." },
+    ],
+  },
+
+  TSTimesheetTrans: {
+    name: "TSTimesheetTrans",
+    description: "The hours of one day on a timesheet line; becomes a project hour transaction when the timesheet is posted.",
+    module: "Project Management and Accounting",
+    fields: [
+      { name: "TimesheetNbr", type: "String", note: "Timesheet number this daily entry belongs to." },
+      { name: "LineNum", type: "Real", note: "Line number relating the entry to its timesheet line." },
+      { name: "TransId", type: "String", note: "Transaction identifier of the time entry." },
+      { name: "JournalId", type: "String", fkTarget: "ProjJournalTable.JournalId", note: "Project journal the entry was transferred to." },
+      { name: "PeriodDate", type: "Date", note: "Timesheet period date the hours are counted in." },
+      { name: "ProjTransDate", type: "Date", note: "Date the project transaction is posted under." },
+      { name: "Hours", type: "Real", note: "Number of hours recorded in this entry." },
+      { name: "CostPrice", type: "Real", note: "Cost price per hour used to value the entry." },
+      { name: "SalesPrice", type: "Real", note: "Sales price per hour used to bill the entry." },
+      { name: "PostStatus", type: "Enum", note: "Whether the entry has been transferred or posted." },
+    ],
+  },
+
+  ProjJournalTable: {
+    name: "ProjJournalTable",
+    description: "One project journal header such as an hour, fee or beginning balance journal, created when a user creates a journal.",
+    module: "Project Management and Accounting",
+    fields: [
+      { name: "JournalId", type: "String", note: "Unique identifier of the project journal." },
+      { name: "JournalNameId", type: "String", fkTarget: "ProjJournalName.JournalNameId", note: "Journal name that sets the numbering and posting rules." },
+      { name: "JournalType", type: "Enum", note: "Type of project journal, such as hour, revenue or beginning balance." },
+      { name: "ProjId", type: "String", fkTarget: "ProjTable.ProjId", note: "Project the journal is primarily for." },
+      { name: "Worker", type: "Int64", note: "Worker the journal lines are recorded for." },
+      { name: "Description", type: "String", note: "Description of the journal." },
+      { name: "Posted", type: "Enum", note: "Whether the journal has been posted." },
+      { name: "PostedDateTime", type: "UtcDateTime", note: "Date and time the journal was posted." },
+      { name: "ProjTransDate", type: "Date", note: "Default transaction date for the journal lines." },
+      { name: "NumOfLines", type: "Int", note: "Number of lines currently in the journal." },
+    ],
+  },
+
+  ProjJournalTrans: {
+    name: "ProjJournalTrans",
+    description: "One line on a project journal, created when a user enters or imports lines before posting.",
+    module: "Project Management and Accounting",
+    fields: [
+      { name: "JournalId", type: "String", fkTarget: "ProjJournalTable.JournalId", note: "Journal header this line belongs to." },
+      { name: "LineNum", type: "Real", note: "Line number ordering the lines within the journal." },
+      { name: "ProjId", type: "String", fkTarget: "ProjTable.ProjId", note: "Project the journal line is charged to." },
+      { name: "CategoryId", type: "String", fkTarget: "ProjCategory.CategoryId", note: "Project category classifying the line." },
+      { name: "ActivityNumber", type: "String", fkTarget: "smmActivities.ActivityNumber", note: "Activity the line relates to." },
+      { name: "Worker", type: "Int64", note: "Worker the transaction is recorded for." },
+      { name: "TransDate", type: "Date", note: "Date the journal line is recorded under." },
+      { name: "Qty", type: "Real", note: "Quantity on the line, such as hours or units." },
+      { name: "CostPrice", type: "Real", note: "Cost price per unit on the line." },
+      { name: "SalesPrice", type: "Real", note: "Sales price per unit on the line." },
+    ],
+  },
+
+  ProjProposalJour: {
+    name: "ProjProposalJour",
+    description: "One project invoice proposal header, created when a user creates a proposal for billable transactions on a project contract.",
+    module: "Project Management and Accounting",
+    fields: [
+      { name: "ProposalId", type: "String", note: "Unique identifier of the invoice proposal." },
+      { name: "ProjInvoiceProjId", type: "String", fkTarget: "ProjInvoiceTable.ProjInvoiceProjId", note: "Project contract the proposal is billed under." },
+      { name: "ProjInvoiceId", type: "String", note: "Project invoice number assigned when the proposal is posted." },
+      { name: "InvoiceAccount", type: "String", fkTarget: "CustTable.AccountNum", note: "Customer account that receives the invoice." },
+      { name: "OrderAccount", type: "String", fkTarget: "CustTable.AccountNum", note: "Customer account that placed the order for the project." },
+      { name: "InvoiceDate", type: "Date", note: "Invoice date used when the proposal is posted." },
+      { name: "DueDate", type: "Date", note: "Payment due date of the invoice." },
+      { name: "InvoiceAmount", type: "Real", note: "Total invoice amount in the invoice currency." },
+      { name: "CurrencyId", type: "String", fkTarget: "Currency.CurrencyCode", note: "Currency of the invoice proposal amounts." },
+      { name: "InvoiceType", type: "Enum", note: "Whether the proposal bills an invoice, an on-account amount or a debit note." },
+    ],
+  },
+
+  ProjProposalEmpl: {
+    name: "ProjProposalEmpl",
+    description: "One proposal line for an hour transaction included on a project invoice proposal, written when the proposal is built or refreshed.",
+    module: "Project Management and Accounting",
+    fields: [
+      { name: "ProposalId", type: "String", fkTarget: "ProjProposalJour.ProposalId", note: "Invoice proposal header this line belongs to." },
+      { name: "TransId", type: "String", fkTarget: "ProjEmplTrans.TransId", note: "Hour transaction being billed on this proposal line." },
+      { name: "PSAContractLineNum", type: "String", fkTarget: "PSAContractLineItems.ContractLineNum", note: "Contract line the billed time is allocated to." },
+      { name: "Txt", type: "String", note: "Description of the proposal line." },
+      { name: "TaxAmount", type: "Real", note: "Tax amount for the proposal line." },
+      { name: "TaxGroupId", type: "String", fkTarget: "TaxGroupHeading.TaxGroup", note: "Tax group applied to the line." },
+      { name: "TaxItemGroupId", type: "String", fkTarget: "TaxItemGroupHeading.TaxItemGroup", note: "Tax item group applied to the line." },
+      { name: "BookableResourceName", type: "String", note: "Name of the bookable resource whose time is billed." },
+    ],
+  },
+
+  ProjProposalCost: {
+    name: "ProjProposalCost",
+    description: "One proposal line for a cost transaction included on a project invoice proposal, written when the proposal is built or refreshed.",
+    module: "Project Management and Accounting",
+    fields: [
+      { name: "ProposalId", type: "String", fkTarget: "ProjProposalJour.ProposalId", note: "Invoice proposal header this line belongs to." },
+      { name: "TransId", type: "String", fkTarget: "ProjCostTrans.TransId", note: "Cost transaction being billed on this proposal line." },
+      { name: "PSAContractLineNum", type: "String", fkTarget: "PSAContractLineItems.ContractLineNum", note: "Contract line the billed cost is allocated to." },
+      { name: "Txt", type: "String", note: "Description of the proposal line." },
+      { name: "TaxAmount", type: "Real", note: "Tax amount for the proposal line." },
+      { name: "TaxGroupId", type: "String", fkTarget: "TaxGroupHeading.TaxGroup", note: "Tax group applied to the line." },
+      { name: "TaxItemGroupId", type: "String", fkTarget: "TaxItemGroupHeading.TaxItemGroup", note: "Tax item group applied to the line." },
+      { name: "BookableResourceName", type: "String", note: "Name of the bookable resource associated with the cost." },
+    ],
+  },
+
+  ProjProposalItem: {
+    name: "ProjProposalItem",
+    description: "One proposal line for an item transaction on a project invoice proposal, written when the proposal is built or refreshed.",
+    module: "Project Management and Accounting",
+    fields: [
+      { name: "ProposalId", type: "String", fkTarget: "ProjProposalJour.ProposalId", note: "Invoice proposal header this line belongs to." },
+      { name: "ProjTransId", type: "String", fkTarget: "ProjItemTrans.ProjTransId", note: "Item transaction being billed on this proposal line." },
+      { name: "ItemId", type: "String", fkTarget: "InventTable.ItemId", note: "Item being billed on the proposal line." },
+      { name: "ItemType", type: "Enum", note: "Type of item on the proposal line." },
+      { name: "SalesId", type: "String", fkTarget: "SalesTable.SalesId", note: "Sales order linked to the billed item." },
+      { name: "CustAccount", type: "String", fkTarget: "CustTable.AccountNum", note: "Customer account of the linked sales order." },
+      { name: "PSAContractLineNum", type: "String", fkTarget: "PSAContractLineItems.ContractLineNum", note: "Contract line the billed item is allocated to." },
+      { name: "TaxAmount", type: "Real", note: "Tax amount for the proposal line." },
+      { name: "DeliverNow", type: "Real", note: "Quantity being delivered for the item on this line." },
+      { name: "RemainAfter", type: "Real", note: "Remaining sales quantity after this proposal line." },
+    ],
+  },
+
+  ProjProposalOnAcc: {
+    name: "ProjProposalOnAcc",
+    description: "One on-account proposal line on a project invoice proposal, written when the proposal is built or refreshed.",
+    module: "Project Management and Accounting",
+    fields: [
+      { name: "ProposalId", type: "String", fkTarget: "ProjProposalJour.ProposalId", note: "Invoice proposal header this line belongs to." },
+      { name: "TransId", type: "String", fkTarget: "ProjOnAccTrans.TransId", note: "On-account transaction being billed on this proposal line." },
+      { name: "PSAContractLineNum", type: "String", fkTarget: "PSAContractLineItems.ContractLineNum", note: "Contract line the on-account amount is allocated to." },
+      { name: "Txt", type: "String", note: "Description of the proposal line." },
+      { name: "TaxAmount", type: "Real", note: "Tax amount for the proposal line." },
+      { name: "TaxGroupId", type: "String", fkTarget: "TaxGroupHeading.TaxGroup", note: "Tax group applied to the line." },
+      { name: "TaxItemGroupId", type: "String", fkTarget: "TaxItemGroupHeading.TaxItemGroup", note: "Tax item group applied to the line." },
+      { name: "BookableResourceName", type: "String", note: "Name of the bookable resource associated with the line." },
+    ],
+  },
+
+  ProjInvoiceEmpl: {
+    name: "ProjInvoiceEmpl",
+    description: "One posted project invoice line for an hour transaction, written when an invoice proposal is posted.",
+    module: "Project Management and Accounting",
+    fields: [
+      { name: "ProjInvoiceId", type: "String", note: "Posted project invoice this line belongs to." },
+      { name: "ProjId", type: "String", fkTarget: "ProjTable.ProjId", note: "Project the billed time was recorded on." },
+      { name: "TransId", type: "String", note: "Original hour transaction being invoiced." },
+      { name: "Worker", type: "Int64", fkTarget: "HcmWorker.RecId", note: "Worker whose hours are billed on this line." },
+      { name: "CategoryId", type: "String", fkTarget: "ProjCategory.CategoryId", note: "Project category of the invoiced time." },
+      { name: "Qty", type: "Real", note: "Quantity of hours invoiced on this line." },
+      { name: "LineAmount", type: "Real", note: "Invoice line amount in the transaction currency." },
+      { name: "CurrencyId", type: "String", fkTarget: "Currency.CurrencyCode", note: "Currency of the invoice line amount." },
+      { name: "TransDate", type: "Date", note: "Transaction date of the invoiced time." },
+      { name: "InvoiceDate", type: "Date", note: "Date the invoice was issued." },
+    ],
+  },
+
+  ProjInvoiceCost: {
+    name: "ProjInvoiceCost",
+    description: "One posted project invoice line for a cost transaction, written when an invoice proposal is posted.",
+    module: "Project Management and Accounting",
+    fields: [
+      { name: "ProjInvoiceId", type: "String", note: "Posted project invoice this line belongs to." },
+      { name: "ProjId", type: "String", fkTarget: "ProjTable.ProjId", note: "Project the billed cost was recorded on." },
+      { name: "TransId", type: "String", note: "Original cost transaction being invoiced." },
+      { name: "CategoryId", type: "String", fkTarget: "ProjCategory.CategoryId", note: "Project category of the invoiced cost." },
+      { name: "ActivityNumber", type: "String", fkTarget: "smmActivities.ActivityNumber", note: "Activity the invoiced cost relates to." },
+      { name: "Qty", type: "Real", note: "Quantity of cost units invoiced on this line." },
+      { name: "LineAmount", type: "Real", note: "Invoice line amount in the transaction currency." },
+      { name: "CurrencyId", type: "String", fkTarget: "Currency.CurrencyCode", note: "Currency of the invoice line amount." },
+      { name: "TransDate", type: "Date", note: "Transaction date of the invoiced cost." },
+      { name: "InvoiceDate", type: "Date", note: "Date the invoice was issued." },
+    ],
+  },
+
+  ProjInvoiceItem: {
+    name: "ProjInvoiceItem",
+    description: "One posted project invoice line for an item transaction, written when an invoice proposal is posted.",
+    module: "Project Management and Accounting",
+    fields: [
+      { name: "ProjInvoiceId", type: "String", note: "Posted project invoice this line belongs to." },
+      { name: "ProjId", type: "String", fkTarget: "ProjTable.ProjId", note: "Project the billed item was recorded on." },
+      { name: "ProjTransId", type: "String", note: "Original item transaction being invoiced." },
+      { name: "ItemId", type: "String", fkTarget: "InventTable.ItemId", note: "Item billed on this invoice line." },
+      { name: "ItemType", type: "Enum", note: "Type of item on the invoice line." },
+      { name: "SalesId", type: "String", fkTarget: "SalesTable.SalesId", note: "Sales order linked to the invoiced item." },
+      { name: "Qty", type: "Real", note: "Quantity of the item invoiced on this line." },
+      { name: "LineAmount", type: "Real", note: "Invoice line amount in the transaction currency." },
+      { name: "CurrencyId", type: "String", fkTarget: "Currency.CurrencyCode", note: "Currency of the invoice line amount." },
+      { name: "InvoiceDate", type: "Date", note: "Date the invoice was issued." },
+    ],
+  },
+
+  ProjInvoiceOnAcc: {
+    name: "ProjInvoiceOnAcc",
+    description: "One posted project invoice line for an on-account amount, written when an invoice proposal is posted.",
+    module: "Project Management and Accounting",
+    fields: [
+      { name: "ProjInvoiceId", type: "String", note: "Posted project invoice this line belongs to." },
+      { name: "ProjId", type: "String", fkTarget: "ProjTable.ProjId", note: "Project the on-account amount belongs to." },
+      { name: "TransId", type: "String", fkTarget: "ProjOnAccTrans.TransId", note: "Original on-account transaction being invoiced." },
+      { name: "Amount", type: "Real", note: "On-account amount on the invoice line in the transaction currency." },
+      { name: "AmountMST", type: "Real", note: "On-account amount converted to the accounting currency." },
+      { name: "CurrencyId", type: "String", fkTarget: "Currency.CurrencyCode", note: "Currency of the on-account amount." },
+      { name: "TransDate", type: "Date", note: "Transaction date of the on-account line." },
+      { name: "InvoiceDate", type: "Date", note: "Date the invoice was issued." },
+      { name: "CategoryId", type: "String", note: "Project category assigned to the on-account line." },
+      { name: "TaxAmount", type: "Real", note: "Tax amount for the on-account invoice line." },
+    ],
+  },
+
+  ProjControlPeriodTable: {
+    name: "ProjControlPeriodTable",
+    description: "One WIP and estimate control record for a project period, written when the estimate or WIP calculation is run for that period.",
+    module: "Project Management and Accounting",
+    fields: [
+      { name: "ControlId", type: "String", fkTarget: "ProjControl.ControlId", note: "Estimate this period record belongs to." },
+      { name: "ProjId", type: "String", fkTarget: "ProjWIPTable.ProjId", note: "Revenue recognition project this period belongs to." },
+      { name: "PeriodId", type: "String", fkTarget: "ProjPeriodTable.PeriodId", note: "Project period the calculation covers." },
+      { name: "PeriodFrom", type: "Date", note: "Start date of the calculated period." },
+      { name: "PeriodStatus", type: "Enum", note: "Status of the period record, such as created, posted, reversed or eliminated." },
+      { name: "CompletePct", type: "Real", note: "Degree of completion used for revenue recognition in the period." },
+      { name: "ContractValue", type: "Real", note: "Contract value used in the estimate calculation for the period." },
+      { name: "WIPCost", type: "Real", note: "Work in process cost calculated for the period." },
+      { name: "WIPAccruedTurnover", type: "Real", note: "Accrued turnover calculated for the period." },
+    ],
+  },
+
+  ProjControlPeriodTrans: {
+    name: "ProjControlPeriodTrans",
+    description: "One posted estimate or revenue recognition amount for a project period, written when that period is posted.",
+    module: "Project Management and Accounting",
+    fields: [
+      { name: "ControlId", type: "String", note: "Estimate the amount belongs to." },
+      { name: "ProjId", type: "String", fkTarget: "ProjWIPTable.ProjId", note: "WIP project the amount detail is calculated for." },
+      { name: "TransId", type: "String", note: "Identifier of the WIP transaction detail line." },
+      { name: "Version", type: "Int", note: "Calculation version the amount belongs to." },
+      { name: "periodFrom", type: "Date", note: "Start date of the period the amount belongs to." },
+      { name: "TransType", type: "Enum", note: "Transaction type the WIP amount is grouped by, such as hour, revenue or cost." },
+      { name: "WIPType", type: "Enum", note: "WIP category the amount belongs to, such as cost or accrued turnover." },
+      { name: "Amount", type: "Real", note: "Calculated WIP amount on this detail line." },
+      { name: "CostRefRecId", type: "Int64", note: "Reference to the cost transaction the amount was derived from." },
+      { name: "SaleRefRecId", type: "Int64", note: "Reference to the sales transaction the amount was derived from." },
+    ],
+  },
+
+  ProjWIPTable: {
+    name: "ProjWIPTable",
+    description: "One revenue recognition (estimate) project: it groups the projects whose work in process and revenue are calculated together.",
+    module: "Project Management and Accounting",
+    fields: [
+      { name: "ProjId", type: "String", fkTarget: "ProjTable.ProjId", note: "Project registered for WIP calculation." },
+      { name: "ControlId", type: "String", fkTarget: "ProjControl.ControlId", note: "WIP control setup linked to this project." },
+      { name: "PeriodId", type: "String", fkTarget: "ProjPeriodTable.PeriodId", note: "Project period assigned to the WIP project." },
+      { name: "Description", type: "String", note: "Description of the WIP project record." },
+      { name: "ProjRevenueProfileId", type: "String", note: "Revenue recognition profile used for the WIP project." },
+      { name: "WIPEliminated", type: "Enum", note: "Indicates the project's WIP has been eliminated." },
+      { name: "IsContractLineUsed", type: "Enum", note: "Indicates WIP is calculated per contract line for this project." },
+      { name: "SeparateContractValFromBillingMilestones", type: "Enum", note: "Indicates contract value is kept separate from billing milestones." },
     ],
   },
 }
