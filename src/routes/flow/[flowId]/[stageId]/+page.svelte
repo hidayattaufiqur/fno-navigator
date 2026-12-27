@@ -1,8 +1,12 @@
 <script>
-  import { onMount, tick } from 'svelte'
+  import { onMount } from 'svelte'
+  import { goto, afterNavigate } from '$app/navigation'
+  import { flows } from '$lib/data/flows'
   import RelationGraph from '$lib/components/RelationGraph.svelte'
   import { fkLoadState, loadFkMap, getFkEdgesBetween } from '$lib/stores/fkMap'
   import { tableHref } from '$lib/tablePages'
+  import { schemaOnlyJoins } from '$lib/graph/joinEdges'
+  import { isDocumentedFk } from '$lib/graph/documentedFk'
 
   // @type {import('./$types').PageData}
   export let data
@@ -34,19 +38,12 @@
   $: navStages = stage.optional ? filteredStages : filteredStages.filter((s) => !s.optional)
   $: currentIndex = navStages.findIndex((stageItem) => stageItem.id === stage.id)
 
-  // Array order puts branches next to unrelated stages (returns|payment,
-  // payment|collections). Only flow.edges knows which pairs are real steps.
-  $: edgeSet = new Set((flow.edges ?? []).map((e) => `${e.from}>${e.to}`))
+  $: mainStages = flow.stages.filter((s) => !s.optional)
+  $: position = stage.optional ? 'Optional step' : `Step ${mainStages.indexOf(stage) + 1} of ${mainStages.length}`
 
-  let pipelineEl
-  $: if (pipelineEl && stage && filteredStages) centreActiveStage(pipelineEl)
-  async function centreActiveStage(strip) {
-    await tick()
-    const active = strip.querySelector('[aria-current="page"]')
-    if (!active) return
-    const offset = active.getBoundingClientRect().left - strip.getBoundingClientRect().left
-    strip.scrollLeft += offset - (strip.clientWidth - active.clientWidth) / 2
-  }
+  // phones show the line of stages only when asked
+  let lineOpen = false
+  afterNavigate(() => { lineOpen = false })
 
   // ── Stage relation graph ────────────────────────────────────────────────────
 
@@ -60,15 +57,17 @@
   $: manualStagePairs = new Set(stageRelations.map((r) => `${r.from}|${r.to}`))
   $: newSchemaEdges = schemaStageEdges.filter((e) => !manualStagePairs.has(`${e.from}|${e.to}`))
 
+  $: moreJoins = schemaOnlyJoins(schemaStageEdges, stageRelations, isDocumentedFk)
+
   // Combined for graph: manual relations take visual precedence
   $: allStageEdges = [...stageRelations, ...newSchemaEdges]
 
-  // Pick most-connected table as graph hub (prefer manual-relation tables)
+  // The most connected table is the hub; documented relations decide when there are any
   $: graphHub = (() => {
     if (!allStageEdges.length) return null
     // @type {Record<string, number>}
     const connectionCount = {}
-    for (const relation of allStageEdges) {
+    for (const relation of stageRelations.length ? stageRelations : allStageEdges) {
       connectionCount[relation.from] = (connectionCount[relation.from] ?? 0) + 1
       connectionCount[relation.to] = (connectionCount[relation.to] ?? 0) + 1
     }
@@ -80,346 +79,606 @@
   <title>{flow.title} — {stage.title} · FnO Navigator</title>
 </svelte:head>
 
-<header class="flow-header" data-module={flow.module}>
-  <div class="flow-header-main">
-    <div class="flow-meta">
-      <span class="module-badge" data-module={flow.module}>{flow.module}</span>
-      <span class="eyebrow">{flow.title}</span>
-    </div>
-    <h2 class="stage-heading">
-      {stage.title}
-      {#if stage.optional}<span class="optional-badge" title="Optional branch — not on the happy path">optional</span>{/if}
-    </h2>
-    <p class="lede">{stage.description}</p>
-    <div class="chips">
-      {#each stage.roles as role}
-        <span class="chip" title="Business role">{role}</span>
-      {/each}
-    </div>
-  </div>
-  <div class="controls">
-    <label>
-      Filter by role
-      <select bind:value={roleFilter}>
-        {#each flowRoles as role}
-          <option value={role}>{role}</option>
+<div class="with-rail" data-module={flow.module}>
+  <aside class="rail">
+    <label class="process">
+      <span class="field-label">Process</span>
+      <select value={flow.id} on:change={(e) => goto(`/flow/${e.currentTarget.value}`)}>
+        {#each flows as option}
+          <option value={option.id}>{option.title}</option>
         {/each}
       </select>
     </label>
-    {#if currentIndex > 0}
-      <a
-        href="/flow/{flow.id}/{navStages[currentIndex - 1].id}"
-        class="step-nav-btn"
-        aria-label="Previous stage"
-      >← Prev</a>
-    {/if}
-    {#if currentIndex < navStages.length - 1}
-      <a
-        href="/flow/{flow.id}/{navStages[currentIndex + 1].id}"
-        class="step-nav-btn"
-        aria-label="Next stage"
-      >Next →</a>
-    {/if}
-  </div>
-</header>
 
-<nav class="stage-pipeline" aria-label="Flow stages" bind:this={pipelineEl}>
-  {#if filteredStages.length === 0}
-    <div class="mini">No stages match this role.</div>
-  {:else}
-    {#each filteredStages as stageItem, i}
-      {@const nextStage = filteredStages[i + 1]}
-      {@const linked = nextStage ? edgeSet.has(`${stageItem.id}>${nextStage.id}`) : false}
-      <div class="pipeline-step">
-        <a
-          href="/flow/{flow.id}/{stageItem.id}"
-          class="pipeline-node"
-          class:active={stage.id === stageItem.id}
-          aria-current={stage.id === stageItem.id ? 'page' : undefined}
-          title="{stageItem.title}"
-        >
-          <span class="step-num">
-            {stageItem.optional ? 'Optional' : `Step ${filteredStages.slice(0, i + 1).filter((x) => !x.optional).length}`}
-          </span>
-          <span class="step-title">{stageItem.title}</span>
-          <span class="pill" style="font-size:10px;padding:2px 6px;">{stageItem.roles.join(', ')}</span>
-        </a>
-        <div
-          class="pipeline-arrow"
-          class:hidden={!nextStage}
-          class:branch={linked && nextStage.optional}
-          class:gap={nextStage && !linked}
-          aria-hidden="true"
-        >{!nextStage ? '' : linked ? (nextStage.optional ? '↳' : '→') : '·'}</div>
-      </div>
-    {/each}
-  {/if}
-</nav>
+    <button type="button" class="line-toggle" aria-expanded={lineOpen} aria-controls="stage-line" on:click={() => (lineOpen = !lineOpen)}>
+      <i class="stop" class:optional={stage.optional}></i>
+      <span><small>{position}</small>{stage.title}</span>
+      <span class="chevron" aria-hidden="true">{lineOpen ? '▴' : '▾'}</span>
+    </button>
 
-<div class="stage-content">
-  <!-- ── Right: Process context ── -->
-  <aside class="stage-aside">
-    <div class="aside-card">
-      <div class="card-label">D365FO Navigation</div>
-      {#if stage.menuPaths.length}
+    <nav id="stage-line" class="line" class:open={lineOpen} aria-label="Stages of {flow.title}">
+      {#if filteredStages.length === 0}
+        <p class="mini">No stages match this role.</p>
+      {:else}
+        <ol>
+          {#each filteredStages as item (item.id)}
+            <li class:optional={item.optional}>
+              <a href="/flow/{flow.id}/{item.id}" aria-current={item.id === stage.id ? 'page' : undefined}>
+                <i class="stop" class:optional={item.optional}></i>
+                <span>{item.title}{#if item.optional}<small>Optional</small>{/if}</span>
+              </a>
+            </li>
+          {/each}
+        </ol>
+      {/if}
+      {#if flowRoles.length > 2}
+        <label class="role">
+          <span class="field-label">Show stages for</span>
+          <select bind:value={roleFilter}>
+            {#each flowRoles as role}
+              <option value={role}>{role === 'All' ? 'Everyone' : role}</option>
+            {/each}
+          </select>
+        </label>
+      {/if}
+    </nav>
+  </aside>
+
+  <div class="stage">
+    <header>
+      <p class="where"><span class="line-name">{flow.title}</span> <span class="position">{position}</span></p>
+      <h1>{stage.title}</h1>
+      <p class="lede">{stage.description}</p>
+      {#if stage.roles.length}<p class="roles">Done by {stage.roles.join(', ')}</p>{/if}
+    </header>
+
+    {#if stage.menuPaths.length}
+      <section class="sign" aria-labelledby="where-title">
+        <h2 id="where-title">Where to find it</h2>
         <ul>
           {#each stage.menuPaths as menuPath}
-            <li class="mini">{menuPath}</li>
-          {/each}
-        </ul>
-      {:else}
-        <p class="mini" style="margin-top:6px;">—</p>
-      {/if}
-    </div>
-
-    {#if stage.prerequisites.length}
-      <div class="aside-card">
-        <div class="card-label">Prerequisites</div>
-        <ul>
-          {#each stage.prerequisites as prerequisite}
-            <li class="mini">{prerequisite}</li>
-          {/each}
-        </ul>
-      </div>
-    {/if}
-
-    {#if stage.pitfalls.length}
-      <div class="aside-card aside-pitfalls" id="pitfalls">
-        <div class="card-label">⚠ Common Pitfalls</div>
-        <ul>
-          {#each stage.pitfalls as pitfall}
-            <li class="mini">{pitfall}</li>
-          {/each}
-        </ul>
-      </div>
-    {/if}
-
-    {#if stage.impact && (stage.impact.creates?.length || stage.impact.doesNot?.length)}
-      <div class="aside-card aside-impact">
-        <div class="card-label">Posting Impact</div>
-        {#if stage.impact.creates?.length}
-          <div class="impact-row">
-            <span class="impact-key impact-creates">Creates</span>
-            <ul>
-              {#each stage.impact.creates as tableName}
-                <li class="mini"><a href={tableHref(tableName)} class="impact-table">{tableName}</a></li>
-              {/each}
-            </ul>
-          </div>
-        {/if}
-        {#if stage.impact.doesNot?.length}
-          <div class="impact-row">
-            <span class="impact-key impact-doesnot">Does not create</span>
-            <ul>
-              {#each stage.impact.doesNot as tableName}
-                <li class="mini"><a href={tableHref(tableName)} class="impact-table">{tableName}</a></li>
-              {/each}
-            </ul>
-          </div>
-        {/if}
-      </div>
-    {/if}
-
-    {#if stage.docs.length}
-      <div class="aside-card">
-        <div class="card-label">Learn More</div>
-        <ul>
-          {#each stage.docs as docLink}
             <li>
-              <a href={docLink.url} target="_blank" rel="noreferrer" class="mini">{docLink.title} ↗</a>
+              {#each menuPath.split(' > ') as part, i}
+                {#if i > 0}<span class="sep" aria-hidden="true">›</span><span class="sr"> then </span>{/if}<span class="part">{part}</span>
+              {/each}
             </li>
           {/each}
         </ul>
-      </div>
-    {/if}
-
-    {#if stage.approvals?.length}
-      <div class="aside-card">
-        <div class="card-label">Approvals</div>
-        <ul>
-          {#each stage.approvals as approval}
-            <li class="mini">{approval}</li>
-          {/each}
-        </ul>
-      </div>
-    {/if}
-  </aside>
-
-  <!-- ── Left: Technical reference ── -->
-  <div class="stage-main">
-    {#if stageRelations.length || newSchemaEdges.length}
-      <section class="stage-section">
-        <h4 class="section-label">
-          Table Relations
-          {#if newSchemaEdges.length}
-            <span class="schema-count">{stageRelations.length} documented + {newSchemaEdges.length} schema FK</span>
-          {/if}
-        </h4>
-        {#if graphHub}
-          <div style="margin-bottom: 14px;">
-            <RelationGraph tableName={graphHub} relations={allStageEdges} />
-          </div>
-        {/if}
-
-        {#if stageRelations.length}
-          <div class="rel-card-list">
-            {#each stageRelations as rel}
-              <div class="rel-card">
-                <div class="rel-card-header">
-                  <a href={tableHref(rel.from)} class="rel-table">{rel.from}</a>
-                  <span class="rel-dir">→</span>
-                  <a href={tableHref(rel.to)} class="rel-table">{rel.to}</a>
-                </div>
-                {#if rel.fields?.length}
-                  <div class="rel-fields-row">
-                    {#each rel.fields as fieldLabel}
-                      <code class="rel-field">{fieldLabel}</code>
-                    {/each}
-                  </div>
-                {/if}
-                {#if rel.badge}
-                  <p class="rel-badge">{rel.badge}</p>
-                {/if}
-                {#if rel.note}
-                  <p class="rel-note">{rel.note}</p>
-                {/if}
-              </div>
-            {/each}
-          </div>
-        {/if}
-
-        {#if newSchemaEdges.length}
-          <details class="schema-fk-section">
-            <summary class="schema-fk-label">{newSchemaEdges.length} more links auto-detected from FK schema</summary>
-            <div class="rel-card-list">
-              {#each newSchemaEdges as rel}
-                <div class="rel-card schema-rel-card">
-                  <div class="rel-card-header">
-                    <a href={tableHref(rel.from)} class="rel-table">{rel.from}</a>
-                    <span class="rel-dir">→</span>
-                    <a href={tableHref(rel.to)} class="rel-table">{rel.to}</a>
-                  </div>
-                  {#if rel.fields?.length}
-                    <div class="rel-fields-row">
-                      <code class="rel-field">{rel.fields[0]}</code>
-                    </div>
-                  {/if}
-                  {#if rel.badge}
-                    <p class="rel-badge">{rel.badge}</p>
-                  {/if}
-                </div>
-              {/each}
-            </div>
-          </details>
-        {/if}
       </section>
     {/if}
 
-    <section class="stage-section">
-      <h4 class="section-label">Tables &amp; Entities</h4>
-      {#if stage.tables.length}
-        <div class="table-chips">
-          {#each stage.tables as tableName}
-            <a href={tableHref(tableName)} class="table-chip">{tableName}</a>
-          {/each}
-        </div>
-      {:else}
-        <p class="mini">None documented yet.</p>
-      {/if}
-    </section>
+    <div class="answers">
+      <div class="first">
+        {#if stage.pitfalls.length}
+          <section class="pitfalls" id="pitfalls" aria-labelledby="pitfalls-title">
+            <h2 id="pitfalls-title">What goes wrong here</h2>
+            <ul>
+              {#each stage.pitfalls as pitfall, i}
+                <li id="pitfall-{i + 1}">{pitfall}</li>
+              {/each}
+            </ul>
+          </section>
+        {/if}
 
-    {#if !stageRelations.length && !newSchemaEdges.length && $fkLoadState !== 'loading'}
-      <div class="empty" style="font-size:13px; padding: 12px 0;">
-        No table relations mapped yet for this stage.
+        <section aria-labelledby="tables-title">
+          <h2 id="tables-title">Tables in this stage</h2>
+          {#if stage.tables.length}
+            <ul class="table-chips">
+              {#each stage.tables as tableName}
+                <li><a href={tableHref(tableName)} class="table-chip">{tableName}</a></li>
+              {/each}
+            </ul>
+          {:else}
+            <p class="mini">None documented yet.</p>
+          {/if}
+        </section>
       </div>
+
+      <div class="side">
+        {#if stage.impact && (stage.impact.creates?.length || stage.impact.doesNot?.length)}
+          <section aria-labelledby="impact-title">
+            <h2 id="impact-title">What it writes</h2>
+            {#if stage.impact.creates?.length}
+              <h3>Creates rows in</h3>
+              <ul class="tables">
+                {#each stage.impact.creates as tableName}
+                  <li class="yes"><a href={tableHref(tableName)} class="mono">{tableName}</a></li>
+                {/each}
+              </ul>
+            {/if}
+            {#if stage.impact.doesNot?.length}
+              <h3>Does not create</h3>
+              <ul class="tables">
+                {#each stage.impact.doesNot as tableName}
+                  <li class="no"><a href={tableHref(tableName)} class="mono">{tableName}</a></li>
+                {/each}
+              </ul>
+            {/if}
+          </section>
+        {/if}
+
+        {#if stage.prerequisites.length}
+          <section aria-labelledby="before-title">
+            <h2 id="before-title">Needed first</h2>
+            <ul class="plain">
+              {#each stage.prerequisites as prerequisite}<li>{prerequisite}</li>{/each}
+            </ul>
+          </section>
+        {/if}
+
+        {#if stage.approvals?.length}
+          <section aria-labelledby="approvals-title">
+            <h2 id="approvals-title">Approvals</h2>
+            <ul class="plain">
+              {#each stage.approvals as approval}<li>{approval}</li>{/each}
+            </ul>
+          </section>
+        {/if}
+
+        {#if stage.docs.length}
+          <section aria-labelledby="docs-title">
+            <h2 id="docs-title">Microsoft Learn</h2>
+            <ul class="plain">
+              {#each stage.docs as docLink}
+                <li><a href={docLink.url} target="_blank" rel="noreferrer">{docLink.title}</a></li>
+              {/each}
+            </ul>
+          </section>
+        {/if}
+      </div>
+    </div>
+
+    {#if stageRelations.length || newSchemaEdges.length}
+      <section class="section" aria-labelledby="relations-title">
+        <h2 id="relations-title">How they connect</h2>
+        <p class="mini">
+          {stageRelations.length} documented {stageRelations.length === 1 ? 'relation' : 'relations'}{#if moreJoins.length}, {moreJoins.length} more from the public foreign key data{/if}.
+        </p>
+        {#if graphHub}
+          <RelationGraph tableName={graphHub} relations={allStageEdges} />
+        {/if}
+
+        {#if stageRelations.length}
+          <ul class="relations">
+            {#each stageRelations as rel}
+              <li>
+                <p class="pair"><a href={tableHref(rel.from)}>{rel.from}</a> <span aria-label="to">→</span> <a href={tableHref(rel.to)}>{rel.to}</a></p>
+                <div>
+                  {#each rel.fields ?? [] as fieldLabel}<code>{fieldLabel}</code>{/each}
+                  {#if rel.badge}<p class="condition">{rel.badge}</p>{/if}
+                  {#if rel.note}<p>{rel.note}</p>{/if}
+                </div>
+              </li>
+            {/each}
+          </ul>
+        {/if}
+
+        {#if moreJoins.length}
+          <details>
+            <summary>{moreJoins.length} more {moreJoins.length === 1 ? 'relation' : 'relations'} from the public foreign key data</summary>
+            <ul class="relations">
+              {#each moreJoins as rel}
+                <li>
+                  <p class="pair"><a href={tableHref(rel.from)}>{rel.from}</a> {#if rel.directed}<span aria-label="to">→</span>{:else}and{/if} <a href={tableHref(rel.to)}>{rel.to}</a></p>
+                  <div>
+                    {#each rel.fields as fieldLabel}<code>{fieldLabel}</code>{/each}
+                    {#if rel.badge}<p class="condition">{rel.badge}</p>{/if}
+                  </div>
+                </li>
+              {/each}
+            </ul>
+          </details>
+        {/if}
+      </section>
+    {:else if $fkLoadState !== 'loading'}
+      <p class="mini section">No table relations mapped yet for this stage.</p>
     {/if}
+
+    <nav class="steps" aria-label="Previous and next stage">
+      {#if currentIndex > 0}
+        {@const previous = navStages[currentIndex - 1]}
+        <a href="/flow/{flow.id}/{previous.id}"><small>Previous</small>{previous.title}</a>
+      {/if}
+      {#if currentIndex >= 0 && currentIndex < navStages.length - 1}
+        {@const next = navStages[currentIndex + 1]}
+        <a href="/flow/{flow.id}/{next.id}" class="next"><small>Next</small>{next.title}</a>
+      {/if}
+    </nav>
   </div>
 </div>
 
 <style>
-  /* clears the fixed top bar on phones when a search result jumps here */
-  .aside-pitfalls { scroll-margin-top: 80px; }
+  small {
+    display: block;
+    color: var(--clr-text-muted);
+    font-size: 14px;
+    font-weight: 400;
+  }
+  .sr {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
 
-  .impact-row {
+  /* ── The line ── */
+  .stop {
+    flex: none;
+    width: 22px;
+    height: 22px;
+    border: 5px solid var(--line);
+    border-radius: 50%;
+    background: var(--clr-bg);
+  }
+  .stop.optional {
+    width: 14px;
+    height: 14px;
+    margin: 4px;
+    border-width: 3px;
+  }
+  .process {
+    display: block;
+    margin-bottom: 22px;
+  }
+  .process select {
+    font-weight: 700;
+  }
+  .line ol {
+    list-style: none;
+  }
+  .line li {
+    position: relative;
+  }
+  .line li:not(:last-child)::before {
+    content: '';
+    position: absolute;
+    top: 20px;
+    bottom: -20px;
+    left: 8px;
+    width: 6px;
+    background: var(--line);
+  }
+  .line a {
+    position: relative;
+    display: flex;
+    gap: 14px;
+    padding: 9px 8px 9px 0;
+    color: var(--clr-text);
+    line-height: 1.35;
+    text-decoration: none;
+  }
+  .line .optional a {
+    color: var(--clr-text-muted);
+  }
+  .line a:hover span {
+    text-decoration: underline;
+  }
+  .line a[aria-current] {
+    color: var(--clr-text);
+    font-weight: 700;
+  }
+  .line a[aria-current] .stop {
+    background: var(--clr-text);
+  }
+  .line-toggle {
+    display: none;
+  }
+  .role {
+    display: block;
+    margin-top: 22px;
+  }
+
+  /* ── Head ── */
+  .where {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 16px;
     margin-bottom: 10px;
   }
-  .impact-row:last-child {
-    margin-bottom: 0;
+  .where .line-name {
+    color: var(--mod-clr);
   }
-  .impact-row ul {
-    margin: 4px 0 0;
-    padding-left: 16px;
+  .position,
+  .roles {
+    color: var(--clr-text-muted);
   }
-  .impact-key {
-    font-size: 11px;
+  header .lede {
+    margin-top: 12px;
+  }
+  .roles {
+    margin-top: 10px;
+  }
+
+  .sign {
+    margin-top: 28px;
+    padding: 18px 24px 20px;
+    border-left: 8px solid var(--line);
+    border-radius: 4px;
+    background: var(--sign-bg);
+    color: var(--sign-text);
+  }
+  .sign h2 {
+    margin-bottom: 8px;
+    color: var(--sign-muted);
+    font-size: 15px;
     font-weight: 600;
-    text-transform: uppercase;
-    letter-spacing: 0.5px;
+    letter-spacing: 0;
   }
-  .impact-creates {
-    color: var(--clr-green);
+  .sign ul {
+    display: grid;
+    gap: 6px;
+    list-style: none;
   }
-  .impact-doesnot {
-    color: var(--clr-text-faint);
+  .sign li {
+    display: flex;
+    flex-wrap: wrap;
+    font-size: 18px;
+    line-height: 1.4;
   }
-  .impact-table {
-    font-family: 'Cascadia Code', 'Fira Code', 'Consolas', monospace;
+  .part {
+    color: var(--sign-muted);
+  }
+  .part:last-child {
+    color: var(--sign-text);
+    font-weight: 700;
+  }
+  .sep {
+    margin: 0 9px;
+    color: var(--sign-muted);
+  }
+
+  /* ── Answers ── */
+  .answers {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 290px;
+    gap: 28px 44px;
+    align-items: start;
+    margin-top: 28px;
+  }
+  .pitfalls {
+    padding: 22px 24px 12px;
+    border: 1px solid var(--clr-warning-border);
+    border-radius: 8px;
+    background: var(--clr-warning-bg);
+  }
+  .pitfalls ul {
+    margin-top: 6px;
+    list-style: none;
+  }
+  .pitfalls li {
+    position: relative;
+    padding: 12px 0 12px 26px;
     overflow-wrap: anywhere;
   }
-
-  .schema-count {
-    font-size: 11px;
-    font-weight: 400;
+  .pitfalls li + li {
+    border-top: 1px solid var(--clr-warning-border);
+  }
+  .pitfalls li::before {
+    content: '';
+    position: absolute;
+    top: 19px;
+    left: 2px;
+    width: 10px;
+    height: 10px;
+    background: var(--clr-warning);
+    rotate: 45deg;
+  }
+  /* the one a search result points to */
+  .pitfalls li:target {
+    margin: 0 -14px;
+    padding-left: 40px;
+    padding-right: 14px;
+    border-radius: var(--r);
+    background: var(--clr-bg);
+    box-shadow: 0 0 0 2px var(--clr-warning);
+  }
+  .pitfalls li:target::before {
+    left: 16px;
+  }
+  .first {
+    display: grid;
+    gap: 32px;
+    min-width: 0;
+  }
+  .first .table-chips {
+    margin-top: 12px;
+  }
+  .side {
+    display: grid;
+    gap: 26px;
+  }
+  .side h2 {
+    font-size: 18px;
+  }
+  .side h3 {
+    margin: 10px 0 4px;
+    color: var(--clr-text-muted);
+    font-size: 15px;
+  }
+  .tables {
+    list-style: none;
+  }
+  .tables li {
+    position: relative;
+    padding: 3px 0 3px 24px;
+  }
+  .tables li::before {
+    position: absolute;
+    left: 2px;
+    font-weight: 700;
+  }
+  .yes::before {
+    content: '+';
+    color: var(--clr-green);
+  }
+  .no::before {
+    content: '–';
     color: var(--clr-text-faint);
-    margin-left: 8px;
-    vertical-align: middle;
+  }
+  .tables a {
+    font-size: 15px;
+    text-decoration: none;
+  }
+  .tables a:hover {
+    text-decoration: underline;
+  }
+  .no a {
+    color: var(--clr-text-muted);
+  }
+  .plain {
+    display: grid;
+    gap: 6px;
+    margin-top: 6px;
+    padding-left: 18px;
+    color: var(--clr-text-muted);
   }
 
-  .schema-fk-section {
-    margin-top: 14px;
-    padding-top: 12px;
+  /* ── Relations ── */
+  .relations {
+    margin-top: 20px;
+    list-style: none;
+  }
+  .relations li {
+    display: grid;
+    grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+    gap: 4px 28px;
+    padding: 14px 0;
     border-top: 1px solid var(--clr-border-subtle);
   }
-
-  .schema-fk-label {
-    font-size: 11px;
-    font-weight: 600;
-    text-transform: uppercase;
-    letter-spacing: 0.5px;
+  .relations li > div {
     color: var(--clr-text-muted);
-    min-height: 32px;
-    line-height: 32px;
+  }
+  .pair {
+    font-family: var(--mono);
+    font-size: 15px;
+    overflow-wrap: anywhere;
+  }
+  .pair a {
+    text-decoration: none;
+  }
+  .pair a:hover {
+    text-decoration: underline;
+  }
+  .relations code {
+    display: block;
+    color: var(--clr-text);
+    overflow-wrap: anywhere;
+  }
+  .condition {
+    color: var(--clr-warning);
+  }
+  summary {
+    min-height: 44px;
+    margin-top: 16px;
+    line-height: 44px;
+    font-weight: 600;
     cursor: pointer;
   }
-  .schema-fk-label:hover {
-    color: var(--clr-text);
+
+  .steps {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 16px;
+    margin-top: 60px;
   }
-  @media (max-width: 900px) {
-    .schema-fk-label {
-      min-height: 44px;
-      line-height: 44px;
+  .steps a {
+    padding: 16px 20px;
+    border: 1px solid var(--clr-border);
+    border-radius: 8px;
+    color: var(--clr-text);
+    font-size: 18px;
+    font-weight: 700;
+    text-decoration: none;
+  }
+  .steps a:hover {
+    border-color: var(--clr-text-muted);
+    background: var(--clr-surface);
+  }
+  .steps .next {
+    grid-column: 2;
+    text-align: right;
+  }
+
+  @media (max-width: 1180px) {
+    .answers {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .side {
+      grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
     }
   }
-
-  .schema-rel-card {
-    opacity: 0.6;
-    border-style: dashed;
+  @media (max-width: 960px) {
+    /* the rail above already names the process and the step */
+    .where {
+      display: none;
+    }
+    .process {
+      margin-bottom: 12px;
+    }
+    .process .field-label {
+      display: none;
+    }
+    .line-toggle {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      width: 100%;
+      padding: 10px 14px;
+      border: 1px solid var(--clr-border);
+      border-radius: var(--r);
+      background: none;
+      font-weight: 700;
+      line-height: 1.3;
+      text-align: left;
+    }
+    .chevron {
+      margin-left: auto;
+    }
+    .line {
+      display: none;
+      padding: 14px 14px 6px;
+    }
+    .line.open {
+      display: block;
+    }
+    .line a {
+      padding-block: 11px;
+    }
+    .line li:not(:last-child)::before {
+      top: 22px;
+      bottom: -22px;
+    }
   }
-
-  .schema-rel-card:hover {
-    opacity: 1;
-  }
-  .step-nav-btn {
-    font-size: 12px;
-    color: var(--clr-text-muted);
-    text-decoration: none;
-    padding: 6px 10px;
-    border: 1px solid var(--clr-border-subtle);
-    border-radius: var(--r-sm, 6px);
-    transition: all 0.15s;
-  }
-  .step-nav-btn:hover {
-    border-color: var(--clr-border-accent);
-    color: var(--clr-text);
+  @media (max-width: 720px) {
+    .sign {
+      margin-top: 22px;
+      padding: 14px 16px 16px;
+    }
+    .sign li {
+      font-size: 17px;
+    }
+    .sep {
+      margin: 0 6px;
+    }
+    .pitfalls {
+      padding: 18px 16px 8px;
+    }
+    .side {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .tables li {
+      padding-block: 8px;
+    }
+    .relations li {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .steps {
+      gap: 10px;
+    }
+    .steps a {
+      padding: 12px 14px;
+      font-size: 16px;
+    }
   }
 </style>
