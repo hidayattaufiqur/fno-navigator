@@ -160,6 +160,12 @@ a {
 a:hover {
   color: var(--clr-blue-strong);
 }
+/* a table without a page: tableHref() gives no href */
+a:not([href]) {
+  color: var(--clr-text-muted) !important;
+  text-decoration: none !important;
+  cursor: default;
+}
 
 #app {
   min-height: 100vh;

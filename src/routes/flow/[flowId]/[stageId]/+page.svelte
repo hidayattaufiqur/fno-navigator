@@ -2,6 +2,7 @@
   import { onMount, tick } from 'svelte'
   import RelationGraph from '$lib/components/RelationGraph.svelte'
   import { fkLoadState, loadFkMap, getFkEdgesBetween } from '$lib/stores/fkMap'
+  import { tableHref } from '$lib/tablePages'
 
   // @type {import('./$types').PageData}
   export let data
@@ -201,7 +202,7 @@
             <span class="impact-key impact-creates">Creates</span>
             <ul>
               {#each stage.impact.creates as tableName}
-                <li class="mini"><a href="/tables/{tableName}" class="impact-table">{tableName}</a></li>
+                <li class="mini"><a href={tableHref(tableName)} class="impact-table">{tableName}</a></li>
               {/each}
             </ul>
           </div>
@@ -211,7 +212,7 @@
             <span class="impact-key impact-doesnot">Does not create</span>
             <ul>
               {#each stage.impact.doesNot as tableName}
-                <li class="mini"><a href="/tables/{tableName}" class="impact-table">{tableName}</a></li>
+                <li class="mini"><a href={tableHref(tableName)} class="impact-table">{tableName}</a></li>
               {/each}
             </ul>
           </div>
@@ -265,9 +266,9 @@
             {#each stageRelations as rel}
               <div class="rel-card">
                 <div class="rel-card-header">
-                  <a href="/tables/{rel.from}" class="rel-table">{rel.from}</a>
+                  <a href={tableHref(rel.from)} class="rel-table">{rel.from}</a>
                   <span class="rel-dir">→</span>
-                  <a href="/tables/{rel.to}" class="rel-table">{rel.to}</a>
+                  <a href={tableHref(rel.to)} class="rel-table">{rel.to}</a>
                 </div>
                 {#if rel.fields?.length}
                   <div class="rel-fields-row">
@@ -294,9 +295,9 @@
               {#each newSchemaEdges as rel}
                 <div class="rel-card schema-rel-card">
                   <div class="rel-card-header">
-                    <a href="/tables/{rel.from}" class="rel-table">{rel.from}</a>
+                    <a href={tableHref(rel.from)} class="rel-table">{rel.from}</a>
                     <span class="rel-dir">→</span>
-                    <a href="/tables/{rel.to}" class="rel-table">{rel.to}</a>
+                    <a href={tableHref(rel.to)} class="rel-table">{rel.to}</a>
                   </div>
                   {#if rel.fields?.length}
                     <div class="rel-fields-row">
@@ -319,7 +320,7 @@
       {#if stage.tables.length}
         <div class="table-chips">
           {#each stage.tables as tableName}
-            <a href="/tables/{tableName}" class="table-chip">{tableName}</a>
+            <a href={tableHref(tableName)} class="table-chip">{tableName}</a>
           {/each}
         </div>
       {:else}

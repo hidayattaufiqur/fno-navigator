@@ -3,6 +3,7 @@
   import { joinEdges } from '$lib/graph/joinEdges'
   import { orbitOrder, orbitPoints } from '$lib/graph/orbitOrder'
   import { tableDefs } from '$lib/data/flows'
+  import { tableHref } from '$lib/tablePages'
 
   /** @type {string} */
   let { tableName, relations } = $props()
@@ -133,6 +134,10 @@
     panY = dragStart.panY - dy * scaleY
   }
   function endDrag()   { isDragging = false }
+  function openTable(name) {
+    const href = tableHref(name)
+    if (href) goto(href)
+  }
   function resetView() { zoom = 1; panX = 0; panY = 0 }
   function zoomIn()    { zoom = Math.min(6,    zoom * 1.3) }
   function zoomOut()   { zoom = Math.max(0.35, zoom / 1.3) }
@@ -361,15 +366,15 @@
         <g
           transform="translate({pos.x - SATELLITE_NODE_W / 2}, {pos.y - SATELLITE_NODE_H / 2})"
           role="button"
-          aria-label="View {satelliteName} table reference"
+          aria-label={tableHref(satelliteName) ? `View ${satelliteName} table reference` : `${satelliteName}, no page yet`}
           tabindex="0"
-          style="cursor: pointer;"
-          onclick={(e) => { if (hasDragged) return; goto('/tables/' + satelliteName) }}
+          style="cursor: {tableHref(satelliteName) ? 'pointer' : 'default'};"
+          onclick={() => { if (!hasDragged) openTable(satelliteName) }}
           onmouseenter={() => (hoveredNode = satelliteName)}
           onmouseleave={() => (hoveredNode = null)}
           onfocus={() => (focusedNode = satelliteName)}
           onblur={() => (focusedNode = null)}
-          onkeydown={(e) => e.key === 'Enter' && goto('/tables/' + satelliteName)}
+          onkeydown={(e) => e.key === 'Enter' && openTable(satelliteName)}
         >
           <title>{satelliteName}</title>
           <rect
