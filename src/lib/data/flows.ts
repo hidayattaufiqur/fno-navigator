@@ -1830,9 +1830,15 @@ export const flows: Flow[] = [
             url: 'https://learn.microsoft.com/dynamics365/finance/general-ledger/plan-chart-of-accounts'
           }
         ],
-        pitfalls: ['Ledger assigned to the wrong chart of accounts or fiscal calendar', 'Account structure or dimension setup does not permit the intended postings'],
+        pitfalls: ['Ledger assigned to the wrong chart of accounts or fiscal calendar', 'Account structure or dimension setup does not permit the intended postings',
+          'A period exists twice: FiscalCalendarPeriod is shared, LedgerFiscalCalendarPeriod holds the open or closed status per ledger',
+        ],
         prerequisites: ['Legal entity ledger', 'Chart of accounts and main accounts', 'Account structures and financial dimensions', 'Fiscal calendar and currencies'],
-        tables: ['Ledger', 'LedgerChartOfAccounts', 'MainAccount', 'FiscalCalendar', 'FiscalCalendarPeriod', 'Currency', 'DimensionHierarchy', 'DimensionAttributeValueCombination', 'CompanyInfo'],
+        tables: ['Ledger', 'LedgerChartOfAccounts', 'MainAccount', 'FiscalCalendar', 'FiscalCalendarPeriod', 'Currency', 'DimensionHierarchy', 'DimensionAttributeValueCombination', 'CompanyInfo', 'LedgerFiscalCalendarPeriod'],
+        impact: {
+          creates: ['Ledger', 'LedgerChartOfAccounts', 'MainAccount', 'FiscalCalendar', 'FiscalCalendarPeriod', 'LedgerFiscalCalendarPeriod'],
+          doesNot: ['GeneralJournalEntry', 'GeneralJournalAccountEntry'],
+        },
         relations: [
           {
             from: 'MainAccount',
@@ -1876,9 +1882,15 @@ export const flows: Flow[] = [
             url: 'https://learn.microsoft.com/dynamics365/finance/general-ledger/ledger-subledger'
           }
         ],
-        pitfalls: ['Journal is unbalanced or has an invalid account/dimension combination', 'Posting date falls in a period that is not open', 'Required journal approval is incomplete'],
+        pitfalls: ['Journal is unbalanced or has an invalid account/dimension combination', 'Posting date falls in a period that is not open', 'Required journal approval is incomplete',
+          'Entering the journal writes LedgerJournalTable and LedgerJournalTrans; the general ledger tables get rows only at posting',
+        ],
         prerequisites: ['Ledger and chart of accounts configured', 'Journal names', 'Posting period open for the posting date'],
-        tables: ['LedgerJournalTable', 'LedgerJournalTrans', 'SubledgerVoucherGeneralJournalEntry', 'GeneralJournalEntry', 'GeneralJournalAccountEntry', 'DimensionAttributeValueCombination'],
+        tables: ['LedgerJournalTable', 'LedgerJournalTrans', 'SubledgerVoucherGeneralJournalEntry', 'GeneralJournalEntry', 'GeneralJournalAccountEntry', 'DimensionAttributeValueCombination', 'LedgerEntryJournal'],
+        impact: {
+          creates: ['LedgerJournalTable', 'LedgerJournalTrans', 'GeneralJournalEntry', 'GeneralJournalAccountEntry', 'SubledgerVoucherGeneralJournalEntry', 'LedgerEntryJournal'],
+          doesNot: ['SubledgerJournalEntry', 'CustInvoiceJour', 'VendInvoiceJour'],
+        },
         relations: [
           {
             from: 'LedgerJournalTrans',
@@ -1915,6 +1927,13 @@ export const flows: Flow[] = [
             note: 'Declared relation; relationship_type is Association.',
             fields: ['GeneralJournalAccountEntry.LedgerDimension = DimensionAttributeValueCombination.RecId']
           },
+          {
+            from: 'GeneralJournalEntry',
+            to: 'LedgerEntryJournal',
+            fields: ['GeneralJournalEntry.LedgerEntryJournal = LedgerEntryJournal.RecId'],
+            badge: 'declared FK',
+            note: 'Leads from the posted entry back to the journal number it came from',
+          },
         ],
         approvals: ['Journal approval workflow (only when configured)']
       },
@@ -1930,10 +1949,40 @@ export const flows: Flow[] = [
             url: 'https://learn.microsoft.com/dynamics365/finance/cash-bank-management/reconcile-bank-account'
           }
         ],
-        pitfalls: ['Pending-cancellation transactions block reconciliation', 'Unmatched transactions or statement-only entries leave a nonzero unreconciled balance', 'Reconciliation is cancelled or reversed out of chronological order'],
+        pitfalls: ['Pending-cancellation transactions block reconciliation', 'Unmatched transactions or statement-only entries leave a nonzero unreconciled balance', 'Reconciliation is cancelled or reversed out of chronological order',
+          'Two features share the name: the older account reconciliation, and advanced bank reconciliation with imported statements (BankStmtISO* and BankReconciliation* tables)',
+          'Matching alone posts nothing. Only statement lines without a bank transaction, such as fees, create ledger entries, and they do so without a ledger journal',
+        ],
         prerequisites: ['Bank account and bank statement details available', 'Bank transactions posted', 'Statement date and ending balance confirmed'],
-        tables: ['BankAccountTable', 'BankAccountTrans', 'LedgerJournalTable', 'LedgerJournalTrans'],
-        optional: true
+        tables: ['BankAccountTable', 'BankAccountTrans', 'LedgerJournalTable', 'LedgerJournalTrans', 'BankReconciliationHeader', 'BankReconciliationMatching', 'BankStmtISOAccountStatement', 'BankStmtISOReportEntry'],
+        impact: {
+          creates: ['BankReconciliationHeader', 'BankReconciliationMatching'],
+          doesNot: ['BankAccountTrans', 'LedgerJournalTable', 'LedgerJournalTrans'],
+        },
+        optional: true,
+        relations: [
+          {
+            from: 'BankReconciliationMatching',
+            to: 'BankReconciliationHeader',
+            fields: ['BankReconciliationMatching.BankReconciliationHeader = BankReconciliationHeader.RecId'],
+            badge: 'declared FK',
+            note: 'Each match belongs to one reconciliation',
+          },
+          {
+            from: 'BankReconciliationHeader',
+            to: 'BankAccountTable',
+            fields: ['BankReconciliationHeader.AccountId = BankAccountTable.AccountID'],
+            badge: 'declared FK',
+            note: 'The bank account that is reconciled',
+          },
+          {
+            from: 'BankStmtISOReportEntry',
+            to: 'BankStmtISOAccountStatement',
+            fields: ['BankStmtISOReportEntry.BankStmtISOAccountStatement = BankStmtISOAccountStatement.RecId'],
+            badge: 'declared FK',
+            note: 'Lines of the imported bank statement',
+          },
+        ],
       },
       {
         id: 'period-adjustments',
@@ -1949,7 +1998,11 @@ export const flows: Flow[] = [
         ],
         pitfalls: ['Adjusting entry posted to the wrong period', 'Required supporting schedules or balances are incomplete', 'Settlement or journalizing omitted where the organization uses it'],
         prerequisites: ['Period-end balances reviewed', 'Required adjustment journals prepared', 'Target posting period open'],
-        tables: ['LedgerJournalTable', 'LedgerJournalTrans', 'GeneralJournalEntry', 'GeneralJournalAccountEntry']
+        tables: ['LedgerJournalTable', 'LedgerJournalTrans', 'GeneralJournalEntry', 'GeneralJournalAccountEntry', 'SubledgerVoucherGeneralJournalEntry'],
+        impact: {
+          creates: ['LedgerJournalTable', 'LedgerJournalTrans', 'GeneralJournalEntry', 'GeneralJournalAccountEntry', 'SubledgerVoucherGeneralJournalEntry'],
+          doesNot: ['SubledgerJournalEntry', 'FiscalCalendarPeriod'],
+        },
       },
       {
         id: 'fx-revaluation',
@@ -1963,9 +2016,15 @@ export const flows: Flow[] = [
             url: 'https://learn.microsoft.com/dynamics365/finance/general-ledger/foreign-currency-revaluation-general-ledger'
           }
         ],
-        pitfalls: ['Wrong rate date or exchange-rate type', 'The same AR, AP, or Bank control balance is revalued both in its subledger and in GL', 'Preview, legal-entity scope, or posting result not reviewed'],
+        pitfalls: ['Wrong rate date or exchange-rate type', 'The same AR, AP, or Bank control balance is revalued both in its subledger and in GL', 'Preview, legal-entity scope, or posting result not reviewed',
+          'No ledger journal is created: look for the run and its reversal in LedgerExchAdjHist',
+        ],
         prerequisites: ['Foreign-currency rates and ledger revaluation accounts configured', 'Eligible main accounts marked for revaluation', 'Target posting period open'],
-        tables: ['Ledger', 'MainAccount', 'Currency', 'ExchangeRate', 'GeneralJournalEntry', 'GeneralJournalAccountEntry'],
+        tables: ['Ledger', 'MainAccount', 'Currency', 'ExchangeRate', 'GeneralJournalEntry', 'GeneralJournalAccountEntry', 'LedgerExchAdjHist', 'SubledgerVoucherGeneralJournalEntry'],
+        impact: {
+          creates: ['LedgerExchAdjHist', 'GeneralJournalEntry', 'GeneralJournalAccountEntry', 'SubledgerVoucherGeneralJournalEntry'],
+          doesNot: ['LedgerJournalTable', 'LedgerJournalTrans', 'ExchangeRate'],
+        },
         optional: true
       },
       {
@@ -1980,9 +2039,15 @@ export const flows: Flow[] = [
             url: 'https://learn.microsoft.com/dynamics365/finance/general-ledger/ledger-allocation-rules'
           }
         ],
-        pitfalls: ['Wrong allocation basis or date interval', 'Destination account or dimension is invalid', 'Generated allocation journal is not reviewed or posted'],
+        pitfalls: ['Wrong allocation basis or date interval', 'Destination account or dimension is invalid', 'Generated allocation journal is not reviewed or posted',
+          'With the proposal option the request only creates the journal; GeneralJournalEntry rows follow when that journal is posted',
+        ],
         prerequisites: ['Allocation rules and destination accounts/dimensions configured', 'Source balances available for allocation', 'Target posting period open'],
         tables: ['LedgerAllocationRule', 'LedgerJournalTable', 'LedgerJournalTrans', 'GeneralJournalEntry', 'GeneralJournalAccountEntry'],
+        impact: {
+          creates: ['LedgerJournalTable', 'LedgerJournalTrans'],
+          doesNot: ['LedgerFiscalCalendarPeriod', 'SubledgerJournalEntry'],
+        },
         optional: true
       },
       {
@@ -1997,9 +2062,15 @@ export const flows: Flow[] = [
             url: 'https://learn.microsoft.com/dynamics365/finance/general-ledger/prepare-company-for-consolidation'
           }
         ],
-        pitfalls: ['Source balances changed after consolidation and results were not rerun', 'Currency translation or account mapping is wrong', 'Intercompany elimination is assumed automatic or its journal is not reviewed and posted'],
+        pitfalls: ['Source balances changed after consolidation and results were not rerun', 'Currency translation or account mapping is wrong', 'Intercompany elimination is assumed automatic or its journal is not reviewed and posted',
+          'Running a consolidation again replaces the earlier result for those companies and period, it does not add to it',
+        ],
         prerequisites: ['Source and consolidation legal entities configured', 'Fiscal periods and currency rates available', 'Main-account mapping configured where charts differ', 'Elimination company and rules configured when eliminations are required'],
-        tables: ['LedgerConsolidateTemplate', 'LedgerConsolidateHist', 'MainAccount', 'ExchangeRate'],
+        tables: ['LedgerConsolidateTemplate', 'LedgerConsolidateHist', 'MainAccount', 'ExchangeRate', 'GeneralJournalEntry', 'GeneralJournalAccountEntry', 'SubledgerVoucherGeneralJournalEntry'],
+        impact: {
+          creates: ['LedgerConsolidateHist', 'GeneralJournalEntry', 'GeneralJournalAccountEntry', 'SubledgerVoucherGeneralJournalEntry'],
+          doesNot: ['LedgerJournalTable', 'LedgerJournalTrans', 'LedgerConsolidateTemplate'],
+        },
         relations: [
           {
             from: 'LedgerConsolidateHist',
@@ -2023,9 +2094,14 @@ export const flows: Flow[] = [
             url: 'https://learn.microsoft.com/dynamics365/finance/general-ledger/financial-reporting-getting-started'
           }
         ],
-        pitfalls: ['Statements are generated from stale or unreviewed ledger balances', 'Financial reporting consolidation is treated as the same run as Consolidate online'],
+        pitfalls: ['Statements are generated from stale or unreviewed ledger balances', 'Financial reporting consolidation is treated as the same run as Consolidate online',
+          'A report never posts: a missing amount means a missing posting or a wrong report definition',
+        ],
         prerequisites: ['Required period-end postings and adjustments complete', 'Financial report definitions and company/period context confirmed'],
-        tables: ['GeneralJournalEntry', 'GeneralJournalAccountEntry', 'DimensionAttributeValueCombination'],
+        tables: ['GeneralJournalEntry', 'GeneralJournalAccountEntry', 'DimensionAttributeValueCombination', 'SubledgerVoucherGeneralJournalEntry'],
+        impact: {
+          doesNot: ['GeneralJournalEntry', 'GeneralJournalAccountEntry'],
+        },
         optional: true
       },
       {
@@ -2040,9 +2116,14 @@ export const flows: Flow[] = [
             url: 'https://learn.microsoft.com/dynamics365/finance/general-ledger/financial-period-close-workspace'
           }
         ],
-        pitfalls: ['Putting a period on hold before required postings finish', 'Permanently closing a period while later adjustments may still be needed', 'Treating task completion in the workspace as equivalent to ledger-period status'],
+        pitfalls: ['Putting a period on hold before required postings finish', 'Permanently closing a period while later adjustments may still be needed', 'Treating task completion in the workspace as equivalent to ledger-period status',
+          'Closing a period changes LedgerFiscalCalendarPeriod.Status and posts nothing',
+        ],
         prerequisites: ['Required subledger and ledger postings reconciled', 'Period-end review completed', 'Ledger and fiscal-period scope confirmed'],
-        tables: ['LedgerFiscalCalendarPeriod', 'FiscalCalendarPeriod', 'Ledger', 'GeneralJournalEntry'],
+        tables: ['LedgerFiscalCalendarPeriod', 'FiscalCalendarPeriod', 'Ledger', 'GeneralJournalEntry', 'LedgerClosingSheet'],
+        impact: {
+          doesNot: ['GeneralJournalEntry', 'GeneralJournalAccountEntry', 'LedgerFiscalCalendarPeriod'],
+        },
         relations: [
           {
             from: 'LedgerFiscalCalendarPeriod',
@@ -2072,9 +2153,16 @@ export const flows: Flow[] = [
             url: 'https://learn.microsoft.com/dynamics365/finance/general-ledger/year-end-close'
           }
         ],
-        pitfalls: ['Template groups companies with different fiscal calendars', 'Retained-earnings account or dimension-transfer setup is wrong', 'Permanently closed status or rerun behavior is not reviewed before execution'],
+        pitfalls: ['Template groups companies with different fiscal calendars', 'Retained-earnings account or dimension-transfer setup is wrong', 'Permanently closed status or rerun behavior is not reviewed before execution',
+          'Running it again deletes the earlier opening and closing entries of that year and builds them new',
+          'Closing entries appear only when LedgerParameters.PeriodClosingPosting is on; without it only opening balances are created',
+        ],
         prerequisites: ['Year-end template contains only legal entities with the selected fiscal calendar', 'Retained-earnings main accounts and dimension-transfer rules reviewed', 'Adjusting-entry and rerun plan agreed'],
-        tables: ['LedgerFiscalCalendarPeriod', 'FiscalCalendarPeriod', 'Ledger', 'GeneralJournalEntry'],
+        tables: ['LedgerFiscalCalendarPeriod', 'FiscalCalendarPeriod', 'Ledger', 'GeneralJournalEntry', 'GeneralJournalAccountEntry', 'SubledgerVoucherGeneralJournalEntry'],
+        impact: {
+          creates: ['GeneralJournalEntry', 'GeneralJournalAccountEntry', 'SubledgerVoucherGeneralJournalEntry'],
+          doesNot: ['LedgerJournalTable', 'LedgerJournalTrans', 'LedgerFiscalCalendarPeriod'],
+        },
         optional: true
       }
     ],
@@ -8130,6 +8218,121 @@ export const tableDefs: Record<string, TableDef> = {
       { name: "VersionDateTime", type: "UtcDateTime", note: "Date and time the version was saved." },
       { name: "Proforma", type: "Enum", note: "Whether the version is a proforma purchase order." },
       { name: "IsArchived", type: "Enum", note: "Whether the version has been archived." },
+    ],
+  },
+
+  SubledgerJournalEntry: {
+    name: "SubledgerJournalEntry",
+    description: "One row is a subledger journal entry for an accounting event, tracking its transfer to the general ledger.",
+    module: "General Ledger",
+    fields: [
+      { name: "AccountingEvent", type: "Int64", fkTarget: "AccountingEvent.RecId", note: "Accounting event the subledger entry was created for." },
+      { name: "Ledger", type: "Int64", fkTarget: "Ledger.RecId", note: "Ledger of the subledger journal entry." },
+      { name: "Type", type: "Enum", note: "Accounting entry type, such as planned, committed or liability." },
+      { name: "Status", type: "Enum", note: "Transfer status to the general ledger." },
+      { name: "Voucher", type: "String", note: "Voucher assigned to the subledger journal entry." },
+      { name: "PostingLayer", type: "Enum", note: "Posting layer of the entry, such as current or operations." },
+      { name: "TransferId", type: "Int64", note: "Identifier grouping entries moved together in a transfer to the general ledger." },
+      { name: "FiscalCalendarPeriod", type: "Int64", fkTarget: "FiscalCalendarPeriod.RecId", note: "Fiscal period the entry belongs to." },
+      { name: "DocumentDate", type: "Date", note: "Document date of the source transaction." },
+      { name: "DocumentNumber", type: "String", note: "Document number of the source transaction." },
+    ],
+  },
+
+  LedgerEntryJournal: {
+    name: "LedgerEntryJournal",
+    description: "One row links a general journal entry to the ledger journal number and legal entity it originated from.",
+    module: "General Ledger",
+    fields: [
+      { name: "JournalNumber", type: "String", note: "Number of the ledger journal the entry was posted from." },
+      { name: "LedgerJournalTableDataAreaId", type: "String", note: "Legal entity of the originating ledger journal." },
+    ],
+  },
+
+  BankReconciliationHeader: {
+    name: "BankReconciliationHeader",
+    description: "One row is a bank reconciliation worksheet for a bank account and cut-off date, written while statement lines are reconciled.",
+    module: "Cash and Bank Management",
+    fields: [
+      { name: "ReconciliationId", type: "String", note: "Identifier of the bank reconciliation worksheet." },
+      { name: "AccountId", type: "String", fkTarget: "BankAccountTable.AccountID", note: "Company bank account being reconciled." },
+      { name: "CutOffDate", type: "Date", note: "Cut-off date of the reconciliation." },
+      { name: "Description", type: "String", note: "Free-text description of the reconciliation." },
+      { name: "IsReconciled", type: "Enum", note: "Whether the reconciliation has been completed." },
+      { name: "ReconciledDate", type: "Date", note: "Date the reconciliation was completed." },
+      { name: "InUseBy", type: "String", fkTarget: "UserInfo.id", note: "User who currently has the reconciliation open for editing." },
+      { name: "BankReconciliationApprovalWFStatus", type: "Enum", note: "Workflow approval status of the reconciliation." },
+      { name: "ReconcileBatchStatus", type: "Enum", note: "Batch processing status of the reconciliation." },
+      { name: "SystemBlocked", type: "Enum", note: "Whether the reconciliation is blocked from processing." },
+    ],
+  },
+
+  BankReconciliationMatching: {
+    name: "BankReconciliationMatching",
+    description: "One row is a matching result that links a bank statement line to a document or transaction during reconciliation.",
+    module: "Cash and Bank Management",
+    fields: [
+      { name: "BankReconciliationHeader", type: "Int64", fkTarget: "BankReconciliationHeader.RecId", note: "Reconciliation worksheet this matching belongs to." },
+      { name: "BankReconciliationMatchingType", type: "Enum", note: "Type of match, such as statement to document or document clearing." },
+      { name: "BankReconciliationMatchRuleId", type: "String", note: "Matching rule that produced the match." },
+      { name: "IsPending", type: "Enum", note: "Whether the matching is still pending confirmation." },
+      { name: "Cancelled", type: "Enum", note: "Whether the match has been cancelled." },
+      { name: "CancelledBy", type: "String", fkTarget: "UserInfo.id", note: "User who cancelled the match." },
+      { name: "CancelledDate", type: "Date", note: "Date the match was cancelled." },
+    ],
+  },
+
+  BankStmtISOAccountStatement: {
+    name: "BankStmtISOAccountStatement",
+    description: "One row is a bank statement header imported from an ISO 20022 statement file.",
+    module: "Cash and Bank Management",
+    fields: [
+      { name: "Identification", type: "String", note: "Bank statement identifier from the imported statement." },
+      { name: "BankAccountTable", type: "String", fkTarget: "BankAccountTable.AccountID", note: "Company bank account the statement belongs to." },
+      { name: "AccountCurrency", type: "String", fkTarget: "Currency.CurrencyCodeISO", note: "Currency of the bank account on the statement." },
+      { name: "BankStatementType", type: "Enum", note: "Type of statement, such as reconciliation statement." },
+      { name: "Status", type: "Enum", note: "Processing status of the statement." },
+      { name: "FromDateTime", type: "UtcDateTime", note: "Start date and time of the statement period." },
+      { name: "ToDateTime", type: "UtcDateTime", note: "End date and time of the statement period." },
+      { name: "Posted", type: "Enum", note: "Whether the statement has been posted." },
+      { name: "Voucher", type: "String", note: "Voucher generated when the statement was posted." },
+      { name: "BankStmtISODocument", type: "Int64", fkTarget: "BankStmtISODocument.RecId", note: "Imported ISO statement document record." },
+    ],
+  },
+
+  BankStmtISOReportEntry: {
+    name: "BankStmtISOReportEntry",
+    description: "One row is a single entry (statement line) from an imported bank statement.",
+    module: "Cash and Bank Management",
+    fields: [
+      { name: "BankStmtISOAccountStatement", type: "Int64", fkTarget: "BankStmtISOAccountStatement.RecId", note: "Bank statement header this entry belongs to." },
+      { name: "Amount", type: "Real", note: "Amount of the statement entry." },
+      { name: "AmountCreditDebitIndicator", type: "Enum", note: "Whether the entry is a debit or a credit." },
+      { name: "BookingDateTime", type: "UtcDateTime", note: "Date and time the bank booked the entry." },
+      { name: "BankStatementLineStatus", type: "Enum", note: "Status of the statement line, such as booked or pending." },
+      { name: "Reconciled", type: "Enum", note: "Whether the entry has been reconciled." },
+      { name: "ReferenceNumber", type: "String", note: "Reference number given on the statement entry." },
+      { name: "EntryReference", type: "String", note: "Entry reference from the bank statement." },
+      { name: "Voucher", type: "String", note: "Voucher generated when the entry was posted." },
+      { name: "SourceDocumentLine", type: "Int64", fkTarget: "SourceDocumentLine.RecId", note: "Source document line created from this entry." },
+    ],
+  },
+
+  LedgerExchAdjHist: {
+    name: "LedgerExchAdjHist",
+    description: "One row is the history of a foreign currency revaluation run in the general ledger.",
+    module: "General Ledger",
+    fields: [
+      { name: "Ledger", type: "Int64", note: "Ledger the revaluation was run for." },
+      { name: "LegalEntity", type: "String", note: "Legal entity the revaluation was run in." },
+      { name: "AccountingDate", type: "Date", note: "Accounting date of the revaluation." },
+      { name: "FromDate", type: "Date", note: "Start date of the period being revalued." },
+      { name: "ToDate", type: "Date", note: "End date of the period being revalued." },
+      { name: "ExchangeRateDate", type: "Date", note: "Date of the exchange rate used for the revaluation." },
+      { name: "MainAccountOptions", type: "Enum", note: "Which main accounts were revalued, such as all or balance sheet only." },
+      { name: "CurrencySelection", type: "String", note: "Currency selection criteria used for the revaluation." },
+      { name: "Reviewed", type: "Enum", note: "Whether the revaluation has been marked as reviewed." },
+      { name: "SubledgerVoucher", type: "String", note: "Voucher generated by the revaluation." },
     ],
   },
 }
