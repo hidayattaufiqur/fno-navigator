@@ -1039,9 +1039,16 @@ export const flows: Flow[] = [
             url: 'https://learn.microsoft.com/dynamics365/supply-chain/master-planning/demand-forecasting-setup'
           }
         ],
-        pitfalls: ['Coverage groups missing', 'Forecast model not selected'],
+        pitfalls: ['Coverage groups missing', 'Forecast model not selected',
+          'Forecast lines count only when the master plan names the forecast model and has forecast demand switched on',
+          'Planned orders live in ReqPO and are rebuilt by each planning run; nothing reaches ProdTable or PurchTable until you firm them',
+        ],
         prerequisites: ['Coverage groups', 'Forecast model', 'Master plan'],
         tables: ['ForecastModel', 'ForecastSales', 'ReqPlan', 'ReqPlanSched', 'ReqPlanVersion', 'ReqTrans', 'ReqPO'],
+        impact: {
+          creates: ['ForecastSales', 'ReqTrans', 'ReqPO'],
+          doesNot: ['ProdTable', 'PurchTable', 'InventTrans'],
+        },
         relations: [
           {
             from: 'ReqTrans',
@@ -1088,16 +1095,23 @@ export const flows: Flow[] = [
             url: 'https://learn.microsoft.com/dynamics365/supply-chain/production-control/bill-of-material-bom'
           }
         ],
-        pitfalls: ['Resource group capacity not set', 'BOM version not approved/activated'],
+        pitfalls: ['Resource group capacity not set', 'BOM version not approved/activated',
+          'Route version not approved and active: the production order then gets no operations',
+          'Operations without cost categories give an estimate without operation cost',
+        ],
         prerequisites: ['Resources, resource groups, calendars', 'Cost groups'],
-        tables: ['BOMTable', 'BOMVersion', 'RouteVersion', 'RouteTable', 'RouteOpr', 'WrkCtrTable', 'ReqItemTable', 'InventTable'],
+        tables: ['BOMTable', 'BOMVersion', 'RouteVersion', 'RouteTable', 'RouteOpr', 'WrkCtrTable', 'ReqItemTable', 'InventTable', 'BOM', 'RouteOprTable', 'RouteCostCategory', 'WrkCtrResourceGroup'],
+        impact: {
+          creates: ['BOMTable', 'BOM', 'BOMVersion', 'RouteTable', 'RouteOpr', 'RouteVersion'],
+          doesNot: ['ProdTable', 'ProdBOM', 'ProdRoute'],
+        },
         relations: [
           {
             from: 'BOMVersion',
             to: 'BOMTable',
             fields: ['BOMVersion.BOMId = BOMTable.BOMId'],
             badge: 'declared FK',
-            note: 'Approved/activated BOM versions reference the BOM header; BOM holds the version lines',
+            note: 'Approved/activated BOM versions reference the BOM header; BOM holds the component lines of one BOM id, and several versions can share that id',
           },
           {
             from: 'RouteOpr',
@@ -1139,9 +1153,17 @@ export const flows: Flow[] = [
             url: 'https://learn.microsoft.com/dynamics365/supply-chain/master-planning/planning-optimization/planned-order-firming'
           }
         ],
-        pitfalls: ['Planned order journal not set up for the order type', 'Estimation fails on missing cost categories'],
+        pitfalls: ['Planned order journal not set up for the order type', 'Estimation fails on missing cost categories',
+          'Which documents appear depends on the planned order type: one order gives a production order, a purchase order, a transfer order or a transfer journal',
+          'InventTrans rows exist from this moment, with status Ordered for the product and On order for the components. Nothing has moved yet',
+          'No ProdCalcTrans rows: the price calculation at firming and estimation can be switched off per site in the production parameters',
+        ],
         prerequisites: ['Approved BOM/route and coverage setup', 'Number sequences for the firmed order type'],
-        tables: ['ReqPlan', 'ReqTransFirmLog', 'ProdTable', 'PurchTable', 'InventTransferTable', 'InventJournalTable'],
+        tables: ['ReqPlan', 'ReqTransFirmLog', 'ProdTable', 'PurchTable', 'InventTransferTable', 'InventJournalTable', 'ProdBOM', 'ProdRoute', 'ProdCalcTrans', 'PurchLine', 'InventTrans'],
+        impact: {
+          creates: ['ReqTransFirmLog', 'ProdTable', 'ProdBOM', 'ProdRoute', 'ProdCalcTrans', 'PurchTable', 'PurchLine', 'InventTransferTable', 'InventJournalTable', 'InventTrans'],
+          doesNot: ['ProdJournalTable', 'WHSWorkTable', 'GeneralJournalEntry'],
+        },
         relations: [
           {
             from: 'ReqTransFirmLog',
@@ -1162,14 +1184,14 @@ export const flows: Flow[] = [
             to: 'InventTransferTable',
             fields: ['ReqTransFirmLog.InventTransRefId = InventTransferTable.TransferId'],
             badge: 'polymorphic — requires InventTransType',
-            note: 'Firmed transfer order; only rows with InventTransType = Transfer resolve here',
+            note: 'Firmed transfer order; only rows with InventTransType = TransferOrderReceive resolve here',
           },
           {
             from: 'ReqTransFirmLog',
             to: 'InventJournalTable',
             fields: ['ReqTransFirmLog.InventTransRefId = InventJournalTable.JournalId'],
             badge: 'polymorphic — requires InventTransType',
-            note: 'Firmed inventory journal; only rows with InventTransType = Journal resolve here',
+            note: 'Firmed inventory journal; only rows with InventTransType = InventTransfer resolve here',
           },
           {
             from: 'ReqTransFirmLog',
@@ -1195,9 +1217,15 @@ export const flows: Flow[] = [
             url: 'https://learn.microsoft.com/dynamics365/supply-chain/production-control/production-process-overview'
           }
         ],
-        pitfalls: ['Reservation hierarchies wrong', 'Route operation times missing'],
+        pitfalls: ['Reservation hierarchies wrong', 'Route operation times missing',
+          'No picking work after release: work is created only for warehouse-managed items, when the parameters release to the warehouse at this step, and after the wave has run',
+        ],
         prerequisites: ['Route/BOM approved', 'Warehouse parameters set'],
-        tables: ['ProdTable', 'ProdBOM', 'ProdRoute', 'WHSWorkTable', 'InventTrans', 'WHSLoadTable'],
+        tables: ['ProdTable', 'ProdBOM', 'ProdRoute', 'WHSWorkTable', 'InventTrans'],
+        impact: {
+          creates: ['WHSWorkTable'],
+          doesNot: ['ProdJournalTable', 'WHSLoadTable', 'GeneralJournalEntry'],
+        },
         relations: [
           {
             from: 'ProdBOM',
@@ -1241,13 +1269,6 @@ export const flows: Flow[] = [
             badge: 'conditional FK — requires WorkTransType (ProdTablePick vs ProdTablePut)',
             note: 'Two declared relations share OrderNum → ProdId: ProdTablePick and ProdTablePut. A bare navigation returns put-away work for a picking question, so filter WorkTransType',
           },
-          {
-            from: 'InventTrans',
-            to: 'WHSLoadTable',
-            fields: ['InventTrans.LoadId = WHSLoadTable.LoadId'],
-            badge: 'declared FK — outbound load header, not a production-order reference',
-            note: 'Production output leaves through InventTrans, so a WMS-enabled put/load path keeps the load header reachable from this stage. WHSWorkTable.LoadId declares the same relation; both sides are EDT WHSLoadId',
-          },
         ],
       },
       {
@@ -1267,9 +1288,17 @@ export const flows: Flow[] = [
             url: 'https://learn.microsoft.com/dynamics365/supply-chain/production-control/report-production-orders-as-finished'
           }
         ],
-        pitfalls: ['Backflushing not set', 'License plate tracking mismatches'],
+        pitfalls: ['Backflushing not set', 'License plate tracking mismatches',
+          'Components missing from the picking list journal: automatic consumption takes only lines whose flushing principle matches the step (start or report as finished)',
+          'Posting changes the status of the InventTrans rows that exist since the order was created; a partial quantity splits a row',
+          'Report as finished with End job fails while picking work for the order is still open',
+        ],
         prerequisites: ['Flushing principles', 'Operational resources and routes'],
-        tables: ['ProdTable', 'ProdJournalTable', 'ProdJournalBOM', 'ProdJournalRoute', 'ProdJournalProd', 'ProdRouteJob', 'InventTrans'],
+        tables: ['ProdTable', 'ProdJournalTable', 'ProdJournalBOM', 'ProdJournalRoute', 'ProdJournalProd', 'ProdRouteJob', 'InventTrans', 'SubledgerVoucherGeneralJournalEntry', 'GeneralJournalEntry'],
+        impact: {
+          creates: ['ProdJournalTable', 'ProdJournalBOM', 'ProdJournalRoute', 'ProdJournalProd', 'SubledgerVoucherGeneralJournalEntry', 'GeneralJournalEntry'],
+          doesNot: ['InventClosing', 'CustInvoiceJour'],
+        },
         relations: [
           {
             from: 'ProdJournalBOM',
@@ -1338,9 +1367,16 @@ export const flows: Flow[] = [
             url: 'https://learn.microsoft.com/dynamics365/supply-chain/cost-management/production-order-cost-analysis'
           }
         ],
-        pitfalls: ['Costing version not active', 'Inventory close blocked'],
+        pitfalls: ['Costing version not active', 'Inventory close blocked',
+          'End is refused while a production journal of the order is not posted',
+          'End changes the estimate rows in ProdCalcTrans to realized values; it does not add a second set',
+        ],
         prerequisites: ['Costing version', 'Inventory close schedule'],
-        tables: ['ProdCalcTrans', 'InventClosing', 'InventSettlement', 'InventTrans', 'SubledgerVoucherGeneralJournalEntry', 'GeneralJournalEntry'],
+        tables: ['ProdCalcTrans', 'InventClosing', 'InventSettlement', 'InventTrans', 'SubledgerVoucherGeneralJournalEntry', 'GeneralJournalEntry', 'ProdTable', 'ProdJournalTable'],
+        impact: {
+          creates: ['InventClosing', 'InventSettlement', 'SubledgerVoucherGeneralJournalEntry', 'GeneralJournalEntry'],
+          doesNot: ['ProdJournalTable', 'ProdBOM', 'WHSWorkTable'],
+        },
         relations: [
           {
             from: 'ProdCalcTrans',
@@ -8333,6 +8369,46 @@ export const tableDefs: Record<string, TableDef> = {
       { name: "CurrencySelection", type: "String", note: "Currency selection criteria used for the revaluation." },
       { name: "Reviewed", type: "Enum", note: "Whether the revaluation has been marked as reviewed." },
       { name: "SubledgerVoucher", type: "String", note: "Voucher generated by the revaluation." },
+    ],
+  },
+
+  RouteOprTable: {
+    name: "RouteOprTable",
+    description: "The list of operation names. A route operation (RouteOpr) picks one of these; times and costs are on the relation records, not here.",
+    module: "Production Control",
+    fields: [
+      { name: "OprId", type: "String", note: "Operation id used on route operations." },
+      { name: "Name", type: "String", note: "Name of the operation." },
+    ],
+  },
+
+  RouteCostCategory: {
+    name: "RouteCostCategory",
+    description: "Cost category for production: gives the hourly or piece cost and the ledger accounts for setup, run time or quantity.",
+    module: "Production Control",
+    fields: [
+      { name: "CostCategoryId", type: "String", fkTarget: "CategoryTable.CategoryId", note: "Category id, shared with the general category list." },
+      { name: "CostGroupId", type: "String", fkTarget: "BOMCostGroup.CostGroupId", note: "Cost group the amount is reported under in the cost breakdown." },
+      { name: "CostPrice", type: "Real", note: "Cost price for the category; dated prices are kept in a separate table." },
+      { name: "WIPIssueLedgerDimension", type: "Int64", fkTarget: "DimensionAttributeValueCombination.RecId", note: "Ledger account used when route consumption enters work in process." },
+      { name: "WIPValuationLedgerDimension", type: "Int64", fkTarget: "DimensionAttributeValueCombination.RecId", note: "Ledger account that holds the work in process value." },
+      { name: "ResourceIssueLedgerDimension", type: "Int64", fkTarget: "DimensionAttributeValueCombination.RecId", note: "Ledger account for resource consumption." },
+    ],
+  },
+
+  WrkCtrResourceGroup: {
+    name: "WrkCtrResourceGroup",
+    description: "A group of resources at one site, planned together. Resources join it through dated membership records.",
+    module: "Production Control",
+    fields: [
+      { name: "WrkCtrId", type: "String", fkTarget: "WrkCtrTable.WrkCtrId", note: "The resource record that stands for the group." },
+      { name: "SiteId", type: "String", fkTarget: "InventSite.SiteId", note: "Site of the group; a production order finds resources only at its own site." },
+      { name: "ProdUnitId", type: "String", fkTarget: "ProdUnitTable.ProdUnitId", note: "Production unit the group belongs to." },
+      { name: "InputInventLocationId", type: "String", fkTarget: "InventLocation.InventLocationId", note: "Warehouse the materials are taken from." },
+      { name: "InputWMSLocationId", type: "String", note: "Location the materials are taken from." },
+      { name: "OutputInventLocationId", type: "String", fkTarget: "InventLocation.InventLocationId", note: "Warehouse for the output." },
+      { name: "OutputWMSLocationId", type: "String", note: "Location for the output." },
+      { name: "IsWorkCell", type: "Enum", note: "Whether the group is a lean work cell." },
     ],
   },
 }
