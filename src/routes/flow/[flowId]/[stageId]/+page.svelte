@@ -1,5 +1,5 @@
 <script>
-  import { onMount } from 'svelte'
+  import { onMount, tick } from 'svelte'
   import RelationGraph from '$lib/components/RelationGraph.svelte'
   import { fkLoadState, loadFkMap, getFkEdgesBetween } from '$lib/stores/fkMap'
 
@@ -36,6 +36,16 @@
   // Array order puts branches next to unrelated stages (returns|payment,
   // payment|collections). Only flow.edges knows which pairs are real steps.
   $: edgeSet = new Set((flow.edges ?? []).map((e) => `${e.from}>${e.to}`))
+
+  let pipelineEl
+  $: if (pipelineEl && stage && filteredStages) centreActiveStage(pipelineEl)
+  async function centreActiveStage(strip) {
+    await tick()
+    const active = strip.querySelector('[aria-current="page"]')
+    if (!active) return
+    const offset = active.getBoundingClientRect().left - strip.getBoundingClientRect().left
+    strip.scrollLeft += offset - (strip.clientWidth - active.clientWidth) / 2
+  }
 
   // ── Stage relation graph ────────────────────────────────────────────────────
 
@@ -112,7 +122,7 @@
   </div>
 </header>
 
-<nav class="stage-pipeline" aria-label="Flow stages">
+<nav class="stage-pipeline" aria-label="Flow stages" bind:this={pipelineEl}>
   {#if filteredStages.length === 0}
     <div class="mini">No stages match this role.</div>
   {:else}
@@ -146,96 +156,6 @@
 </nav>
 
 <div class="stage-content">
-  <!-- ── Left: Technical reference ── -->
-  <div class="stage-main">
-    {#if stageRelations.length || newSchemaEdges.length}
-      <section class="stage-section">
-        <h4 class="section-label">
-          Table Relations
-          {#if newSchemaEdges.length}
-            <span class="schema-count">{stageRelations.length} documented + {newSchemaEdges.length} schema FK</span>
-          {/if}
-        </h4>
-        {#if graphHub}
-          <div style="margin-bottom: 14px;">
-            <RelationGraph tableName={graphHub} relations={allStageEdges} />
-          </div>
-        {/if}
-
-        {#if stageRelations.length}
-          <div class="rel-card-list">
-            {#each stageRelations as rel}
-              <div class="rel-card">
-                <div class="rel-card-header">
-                  <a href="/tables/{rel.from}" class="rel-table">{rel.from}</a>
-                  <span class="rel-dir">→</span>
-                  <a href="/tables/{rel.to}" class="rel-table">{rel.to}</a>
-                </div>
-                {#if rel.fields?.length}
-                  <div class="rel-fields-row">
-                    {#each rel.fields as fieldLabel}
-                      <code class="rel-field">{fieldLabel}</code>
-                    {/each}
-                  </div>
-                {/if}
-                {#if rel.badge}
-                  <p class="rel-badge">{rel.badge}</p>
-                {/if}
-                {#if rel.note}
-                  <p class="rel-note">{rel.note}</p>
-                {/if}
-              </div>
-            {/each}
-          </div>
-        {/if}
-
-        {#if newSchemaEdges.length}
-          <div class="schema-fk-section">
-            <p class="schema-fk-label">Auto-detected from FK schema</p>
-            <div class="rel-card-list">
-              {#each newSchemaEdges as rel}
-                <div class="rel-card schema-rel-card">
-                  <div class="rel-card-header">
-                    <a href="/tables/{rel.from}" class="rel-table">{rel.from}</a>
-                    <span class="rel-dir">→</span>
-                    <a href="/tables/{rel.to}" class="rel-table">{rel.to}</a>
-                  </div>
-                  {#if rel.fields?.length}
-                    <div class="rel-fields-row">
-                      <code class="rel-field">{rel.fields[0]}</code>
-                    </div>
-                  {/if}
-                  {#if rel.badge}
-                    <p class="rel-badge">{rel.badge}</p>
-                  {/if}
-                </div>
-              {/each}
-            </div>
-          </div>
-        {/if}
-      </section>
-    {/if}
-
-    <section class="stage-section">
-      <h4 class="section-label">Tables &amp; Entities</h4>
-      {#if stage.tables.length}
-        <div class="table-chips">
-          {#each stage.tables as tableName}
-            <a href="/tables/{tableName}" class="table-chip">{tableName}</a>
-          {/each}
-        </div>
-      {:else}
-        <p class="mini">None documented yet.</p>
-      {/if}
-    </section>
-
-    {#if !stageRelations.length && !newSchemaEdges.length && $fkLoadState !== 'loading'}
-      <div class="empty" style="font-size:13px; padding: 12px 0;">
-        No table relations mapped yet for this stage.
-      </div>
-    {/if}
-  </div>
-
   <!-- ── Right: Process context ── -->
   <aside class="stage-aside">
     <div class="aside-card">
@@ -323,6 +243,96 @@
       </div>
     {/if}
   </aside>
+
+  <!-- ── Left: Technical reference ── -->
+  <div class="stage-main">
+    {#if stageRelations.length || newSchemaEdges.length}
+      <section class="stage-section">
+        <h4 class="section-label">
+          Table Relations
+          {#if newSchemaEdges.length}
+            <span class="schema-count">{stageRelations.length} documented + {newSchemaEdges.length} schema FK</span>
+          {/if}
+        </h4>
+        {#if graphHub}
+          <div style="margin-bottom: 14px;">
+            <RelationGraph tableName={graphHub} relations={allStageEdges} />
+          </div>
+        {/if}
+
+        {#if stageRelations.length}
+          <div class="rel-card-list">
+            {#each stageRelations as rel}
+              <div class="rel-card">
+                <div class="rel-card-header">
+                  <a href="/tables/{rel.from}" class="rel-table">{rel.from}</a>
+                  <span class="rel-dir">→</span>
+                  <a href="/tables/{rel.to}" class="rel-table">{rel.to}</a>
+                </div>
+                {#if rel.fields?.length}
+                  <div class="rel-fields-row">
+                    {#each rel.fields as fieldLabel}
+                      <code class="rel-field">{fieldLabel}</code>
+                    {/each}
+                  </div>
+                {/if}
+                {#if rel.badge}
+                  <p class="rel-badge">{rel.badge}</p>
+                {/if}
+                {#if rel.note}
+                  <p class="rel-note">{rel.note}</p>
+                {/if}
+              </div>
+            {/each}
+          </div>
+        {/if}
+
+        {#if newSchemaEdges.length}
+          <details class="schema-fk-section">
+            <summary class="schema-fk-label">{newSchemaEdges.length} more links auto-detected from FK schema</summary>
+            <div class="rel-card-list">
+              {#each newSchemaEdges as rel}
+                <div class="rel-card schema-rel-card">
+                  <div class="rel-card-header">
+                    <a href="/tables/{rel.from}" class="rel-table">{rel.from}</a>
+                    <span class="rel-dir">→</span>
+                    <a href="/tables/{rel.to}" class="rel-table">{rel.to}</a>
+                  </div>
+                  {#if rel.fields?.length}
+                    <div class="rel-fields-row">
+                      <code class="rel-field">{rel.fields[0]}</code>
+                    </div>
+                  {/if}
+                  {#if rel.badge}
+                    <p class="rel-badge">{rel.badge}</p>
+                  {/if}
+                </div>
+              {/each}
+            </div>
+          </details>
+        {/if}
+      </section>
+    {/if}
+
+    <section class="stage-section">
+      <h4 class="section-label">Tables &amp; Entities</h4>
+      {#if stage.tables.length}
+        <div class="table-chips">
+          {#each stage.tables as tableName}
+            <a href="/tables/{tableName}" class="table-chip">{tableName}</a>
+          {/each}
+        </div>
+      {:else}
+        <p class="mini">None documented yet.</p>
+      {/if}
+    </section>
+
+    {#if !stageRelations.length && !newSchemaEdges.length && $fkLoadState !== 'loading'}
+      <div class="empty" style="font-size:13px; padding: 12px 0;">
+        No table relations mapped yet for this stage.
+      </div>
+    {/if}
+  </div>
 </div>
 
 <style>
@@ -372,8 +382,19 @@
     font-weight: 600;
     text-transform: uppercase;
     letter-spacing: 0.5px;
-    color: var(--clr-text-faint);
-    margin-bottom: 8px;
+    color: var(--clr-text-muted);
+    min-height: 32px;
+    line-height: 32px;
+    cursor: pointer;
+  }
+  .schema-fk-label:hover {
+    color: var(--clr-text);
+  }
+  @media (max-width: 900px) {
+    .schema-fk-label {
+      min-height: 44px;
+      line-height: 44px;
+    }
   }
 
   .schema-rel-card {
