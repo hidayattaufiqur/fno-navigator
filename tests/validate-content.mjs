@@ -24,6 +24,15 @@ for (const { flow, stage } of stages) {
   }
 }
 
+const fieldTypes = new Set(['String', 'Int', 'Int64', 'Real', 'Enum', 'Date', 'Time', 'UtcDateTime', 'Guid', 'Container'])
+for (const def of defs) {
+  for (const field of def.fields) {
+    if (!fieldTypes.has(field.type)) {
+      fail(`${def.name}.${field.name}: type '${field.type}' is not an X++ base type — use the FieldType list in flows.ts`)
+    }
+  }
+}
+
 const readme = readFileSync(new URL('../README.md', import.meta.url), 'utf8')
 const fmt = (n) => n.toLocaleString('en-US')
 const fields = defs.flatMap((def) => def.fields)
