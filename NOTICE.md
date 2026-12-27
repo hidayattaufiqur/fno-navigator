@@ -18,8 +18,24 @@ Provenance and attribution:
   into one edge per constituent field pair; marker-only specs and duplicate
   triples are dropped, all counted in the manifest.
 - No other source (including licensed D365FO standard-source material) feeds
-  data into the files committed in this repository. The upstream dataset above
-  is the only input to `static/data/fk-map.json`.
+  data into `static/data/fk-map.json`. The upstream dataset above is its only
+  input.
+
+## Table reference (`src/lib/data/flows.ts`)
+
+The flows, stages and table pages are written by hand. They name standard
+D365FO tables and fields and explain them in the author's own words. Most of
+these tables are also in the public dataset above.
+
+Sixteen current human resources tables are not, and are described here by a
+decision of the repository owner (2026-12-28): `BusinessProcessHeader`,
+`BusinessProcessTask`, `BenefitPlan`, `BenefitPlanType`,
+`BenefitCoverageOption`, `BenefitEligibilityRule`, `BenefitPlanEmployee`,
+`LeavePlan`, `LeaveType`, `LeaveEnrollment`, `LeaveRequest`,
+`LeaveRequestDetail`, `LeaveBankTransaction`, `HcmWorkerAction`,
+`HcmWorkerActionTerminate` and `HcmWorkerRehire`. Only a selection of their
+fields is listed. No Microsoft source code, labels or help texts are included,
+and these tables are not added to `fk-map.json`.
 
 ## Verification layer (`static/data/graph-verdicts.json`)
 

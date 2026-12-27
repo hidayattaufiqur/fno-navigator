@@ -37,7 +37,7 @@ Three routes, one per question:
 
 8 end-to-end flows across 8 modules: Order to Cash (`otc`, Sales), Procure to Pay (`p2p`, Procurement), Plan to Produce (`ptp`, Production), Inventory & Costing (`inv`, Inventory), Project to Profit (`proj`, Project), Record to Report (`rtr`, Finance), Hire to Retire (`hr`, HR) and Service Lifecycle (`service`, Service).
 
-53 documented stages. Each stage carries its roles, menu paths, Microsoft Learn doc links, prerequisites, pitfalls and involved tables. 46 of 53 also carry table-to-table relations, 10 carry approval steps and 50 carry a posting impact: which tables the step writes, and which it does not.
+53 documented stages. Each stage carries its roles, menu paths, Microsoft Learn doc links, prerequisites, pitfalls and involved tables. 46 of 53 also carry table-to-table relations, 10 carry approval steps and 53 carry a posting impact: which tables the step writes, and which it does not.
 
 What one stage looks like, excerpted from the first Order to Cash stage:
 
@@ -54,7 +54,7 @@ Create Quote
 
 ### Table reference
 
-239 documented tables (`tableDefs`), with 2,080 field entries that carry plain-English notes, 572 explicit foreign-key references and 154 Microsoft Learn doc links. Each table also gets the 64 Common and xRecord inherited methods, with signatures and descriptions, grouped into CRUD, validation, init, events, data access, utility and static.
+255 documented tables (`tableDefs`), with 2,206 field entries that carry plain-English notes, 601 explicit foreign-key references and 154 Microsoft Learn doc links. Each table also gets the 64 Common and xRecord inherited methods, with signatures and descriptions, grouped into CRUD, validation, init, events, data access, utility and static.
 
 Every table page has tabs for key fields, table methods, relations, schema foreign keys and the graph.
 
@@ -68,8 +68,8 @@ One measured run: SalesTable to CustTable returns 50+ paths, the shortest being 
 
 - The foreign-key graph is only as complete as the public dataset it is generated from. A table missing from it can be reported from inside the app through the "report a missing table" link, which opens an issue. Gaps get closed by patching the public dataset upstream, never by adding licensed D365FO standard-source material to this repository.
 - Ranked paths are a heuristic ordering of real foreign-key hops. A high rank does not assert that the path is the intended business route through the system.
-- 239 tables are documented against a dataset of 5,587. Which tables made the cut was a manual decision, so treat the reference as a hand-picked subset rather than a map of the whole product.
-- There is no offline mode yet, and the content is English only. This project is not affiliated with or endorsed by Microsoft. D365FO as a product is licensed by Microsoft; this repository ships only MIT-licensed derived data.
+- 255 tables are documented against a dataset of 5,587. Which tables made the cut was a manual decision, so treat the reference as a hand-picked subset rather than a map of the whole product.
+- There is no offline mode yet, and the content is English only. This project is not affiliated with or endorsed by Microsoft. D365FO as a product is licensed by Microsoft; the relationship dataset in this repository is MIT-licensed derived data, and the table pages are described in `NOTICE.md`.
 
 ## Quick start
 

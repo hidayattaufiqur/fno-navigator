@@ -2516,14 +2516,14 @@ export const flows: Flow[] = [
           }
         ],
         pitfalls: [
-          'Status and due date of a task are on the shared business process task record; HcmOnboardProcessTask only adds the HR part',
+          'Status and due date of a task are on the shared BusinessProcessTask table; HcmOnboardProcessTask only adds the HR part',
           'Treating access provisioning as an HR table relation instead of a separate IT action',
-          'Onboarding, offboarding and transition checklists share the same tables: filter on the process type',
+          'Onboarding, offboarding and transition checklists share these tables: filter on BusinessProcessHeader.ProcessType',
         ],
         prerequisites: ['Applicable onboarding process template configured'],
-        tables: ['HcmOnboardProcessHeader', 'HcmOnboardProcessTask', 'HcmOnboardLibraryTask', 'HcmOnboardTemplateTask', 'HcmOnboardTemplateAgentTasks'],
+        tables: ['HcmOnboardProcessHeader', 'HcmOnboardProcessTask', 'HcmOnboardLibraryTask', 'HcmOnboardTemplateTask', 'HcmOnboardTemplateAgentTasks', 'BusinessProcessHeader', 'BusinessProcessTask'],
         impact: {
-          creates: ['HcmOnboardProcessHeader', 'HcmOnboardProcessTask'],
+          creates: ['BusinessProcessHeader', 'BusinessProcessTask', 'HcmOnboardProcessHeader', 'HcmOnboardProcessTask'],
           doesNot: ['HcmWorker', 'HcmEmployment'],
         },
         relations: [
@@ -2650,10 +2650,12 @@ export const flows: Flow[] = [
       {
         id: 'benefits',
         title: 'Benefits',
-        description: 'Set up benefit plans, options and eligibility, and enroll workers. This page shows the older benefit tables; the newer Benefits management module keeps its data elsewhere.',
+        description: 'Set up benefit plans, coverage options and eligibility rules in Benefits management, run eligibility, and enroll workers.',
         roles: ['HR'],
-        menuPaths: ['Human resources > Benefits > Benefits', 'Human resources > Benefits > Eligibility > Eligibility events',
+        menuPaths: [
           'Benefits management > Plans > Benefit plans',
+          'Benefits management > Setup > Eligibility rules',
+          'Benefits management > Processing > Enrollment eligibility processing',
           'Benefits management > Plans > Worker benefit plans',
         ],
         docs: [
@@ -2664,53 +2666,61 @@ export const flows: Flow[] = [
         ],
         pitfalls: [
           'Treating benefit eligibility as the same mechanism as compensation eligibility',
-          'Two benefit models exist side by side. The older one uses the HcmBenefit* tables on this page and the menu Human resources > Benefits; its records do not show in Benefits management',
-          'The Benefits management menu is hidden until its feature is switched on',
+          'Two benefit models exist side by side. The older one uses HcmBenefit* tables and the menu Human resources > Benefits; its records do not show in Benefits management',
+          'The Benefits management menu is hidden until the feature is switched on',
         ],
-        prerequisites: ['Benefit plan/type/option and eligibility setup'],
-        tables: ['HcmBenefit', 'HcmBenefitPlan', 'HcmBenefitType', 'HcmBenefitOption', 'HcmBenefitEligibilityRule', 'HcmBenefitEligibility'],
+        prerequisites: [
+          'Benefits management feature switched on',
+          'Periods, programs, plan types and coverage options',
+          'Eligibility rules on the plans',
+        ],
+        tables: ['BenefitPlan', 'BenefitPlanType', 'BenefitCoverageOption', 'BenefitEligibilityRule', 'BenefitPlanEmployee', 'HcmWorker'],
+        impact: {
+          creates: ['BenefitPlanEmployee'],
+          doesNot: ['HRMCompEvent', 'HcmBenefitPlan'],
+        },
+        optional: true,
         relations: [
           {
-            from: 'HcmBenefit',
-            to: 'HcmBenefitOption',
+            from: 'BenefitPlan',
+            to: 'BenefitPlanType',
+            fields: ['BenefitPlan.PlanType = BenefitPlanType.RecId'],
             badge: 'declared FK',
-            note: 'Declared relation; relationship_type is Aggregation.',
-            fields: ['HcmBenefit.BenefitOption = HcmBenefitOption.RecId']
+            note: 'Every plan has one type, such as medical or dental',
           },
           {
-            from: 'HcmBenefit',
-            to: 'HcmBenefitPlan',
+            from: 'BenefitPlanEmployee',
+            to: 'BenefitPlan',
+            fields: ['BenefitPlanEmployee.Plan = BenefitPlan.RecId'],
             badge: 'declared FK',
-            note: 'Declared relation; relationship_type is Aggregation.',
-            fields: ['HcmBenefit.BenefitPlan = HcmBenefitPlan.RecId']
+            note: 'The plan the worker is enrolled in',
           },
           {
-            from: 'HcmBenefitEligibilityRule',
-            to: 'ExpressionTable',
+            from: 'BenefitPlanEmployee',
+            to: 'BenefitCoverageOption',
+            fields: ['BenefitPlanEmployee.CoverageOption = BenefitCoverageOption.RecId'],
             badge: 'declared FK',
-            note: 'Declared relation; relationship_type is Association. Endpoint table only — no chip.',
-            fields: ['HcmBenefitEligibilityRule.ExpressionTable = ExpressionTable.RecId']
+            note: 'Who is covered, for example employee only or family',
           },
           {
-            from: 'HcmBenefitEligibilityRule',
-            to: 'SysPolicyRule',
+            from: 'BenefitPlanEmployee',
+            to: 'HcmWorker',
+            fields: ['BenefitPlanEmployee.Worker = HcmWorker.RecId'],
             badge: 'declared FK',
-            note: 'Declared relation; relationship_type is Specialization. Endpoint table only — no chip.',
-            fields: ['HcmBenefitEligibilityRule.RecId = SysPolicyRule.RecId']
-          }
+            note: 'One row per worker, plan and coverage period',
+          },
         ],
-        optional: true
       },
       {
         id: 'leave',
         title: 'Leave & Absence',
-        description: 'Set up leave types and plans, enroll workers, let accrual fill their balance, and handle time off requests. This page shows the older employment leave tables; the Leave and absence module keeps requests and balances in its own tables.',
+        description: 'Set up leave types and plans, enroll workers, let accrual fill their balance, and handle time off requests.',
         roles: ['HR'],
         menuPaths: [
           'Leave and absence > Manage leave > Time off requests',
           'Leave and absence > Manage leave > Accrue leave and absence plans',
           'Leave and absence > Setup > Leave and absence plans',
-          'Human resources > Workers > Leave > Employee leave',
+          'Leave and absence > Setup > Leave and absence types',
         ],
         docs: [
           {
@@ -2719,38 +2729,58 @@ export const flows: Flow[] = [
           }
         ],
         pitfalls: [
-          'Looking for requests or balances in HcmEmploymentLeave: the Leave and absence module does not write that table',
-          'No balance after enrollment: accruals come from the accrual job',
+          'No balance after enrollment: the balance is the sum of LeaveBankTransaction rows, and accruals come from the accrual job',
+          'A saved or submitted request does not lower the balance: its LeaveBankTransaction rows come when the approved request is processed',
+          'The older HcmLeaveType and HcmEmploymentLeave tables are not used by the Leave and absence module',
         ],
         prerequisites: [
           'Leave and absence types and plans',
           'Worker enrolled in a plan',
+          'Work calendar for the worker',
         ],
-        tables: ['HcmLeaveType', 'HcmEmploymentLeave', 'HcmEmploymentVacation'],
+        tables: ['LeaveType', 'LeavePlan', 'LeaveEnrollment', 'LeaveRequest', 'LeaveRequestDetail', 'LeaveBankTransaction', 'HcmWorker'],
+        impact: {
+          creates: ['LeaveEnrollment', 'LeaveRequest', 'LeaveRequestDetail', 'LeaveBankTransaction'],
+          doesNot: ['HcmEmploymentLeave', 'HcmLeaveType'],
+        },
+        optional: true,
         relations: [
           {
-            from: 'HcmEmploymentLeave',
-            to: 'HcmEmployment',
+            from: 'LeavePlan',
+            to: 'LeaveType',
+            fields: ['LeavePlan.Type = LeaveType.RecId'],
             badge: 'declared FK',
-            note: 'Declared relation; relationship_type is Aggregation.',
-            fields: ['HcmEmploymentLeave.Employment = HcmEmployment.RecId']
+            note: 'The kind of leave the plan accrues',
           },
           {
-            from: 'HcmEmploymentLeave',
-            to: 'HcmLeaveType',
+            from: 'LeaveEnrollment',
+            to: 'LeavePlan',
+            fields: ['LeaveEnrollment.Plan = LeavePlan.RecId'],
             badge: 'declared FK',
-            note: 'Declared relation; relationship_type is Aggregation.',
-            fields: ['HcmEmploymentLeave.LeaveType = HcmLeaveType.RecId']
+            note: 'A worker accrues only for plans they are enrolled in',
           },
           {
-            from: 'HcmEmploymentVacation',
-            to: 'HcmEmployment',
+            from: 'LeaveRequestDetail',
+            to: 'LeaveRequest',
+            fields: ['LeaveRequestDetail.Request = LeaveRequest.RecId'],
             badge: 'declared FK',
-            note: 'Declared relation; relationship_type is Aggregation.',
-            fields: ['HcmEmploymentVacation.Employment = HcmEmployment.RecId']
-          }
+            note: 'One row per day and leave type',
+          },
+          {
+            from: 'LeaveBankTransaction',
+            to: 'LeaveType',
+            fields: ['LeaveBankTransaction.LeaveType = LeaveType.RecId'],
+            badge: 'declared FK',
+            note: 'Every plus or minus on the balance, by leave type',
+          },
+          {
+            from: 'LeaveRequest',
+            to: 'HcmWorker',
+            fields: ['LeaveRequest.Worker = HcmWorker.RecId'],
+            badge: 'declared FK',
+            note: 'The worker who asks for leave',
+          },
         ],
-        optional: true
       },
       {
         id: 'offboard',
@@ -2772,11 +2802,15 @@ export const flows: Flow[] = [
           'Terminate is a button on the worker page, not a menu page',
           'HcmEmploymentTerm holds the agreed terms of employment. It is not the termination, and it does not set final pay',
           'Treating security removal as a worker/security table relation; it is a separate IT action',
-          'With personnel actions switched on, the termination waits as a worker action until it is completed; without them it changes the employment directly',
-          'Termination sets the end date on HcmEmployment; it deletes nothing',
+          'HcmWorkerAction and HcmWorkerActionTerminate get rows only when personnel actions are switched on; without them the termination changes the employment directly',
+          'Termination sets the end date on HcmEmployment and keeps the row. A position assignment that starts after the end date is deleted, not ended',
         ],
         prerequisites: ['Termination decision/effective date', 'Applicable offboarding process template configured'],
-        tables: ['HcmEmployment', 'HcmEmploymentTerm', 'HcmPositionWorkerAssignment'],
+        tables: ['HcmEmployment', 'HcmEmploymentDetail', 'HcmPositionWorkerAssignment', 'HcmWorkerAction', 'HcmWorkerActionTerminate', 'HcmWorkerRehire', 'BusinessProcessHeader', 'HcmEmploymentTerm'],
+        impact: {
+          creates: ['HcmEmploymentDetail', 'HcmWorkerRehire', 'HcmWorkerAction', 'HcmWorkerActionTerminate', 'BusinessProcessHeader'],
+          doesNot: ['HcmEmploymentTerm', 'HcmEmployment'],
+        },
         relations: [
           {
             from: 'HcmEmploymentTerm',
@@ -2791,7 +2825,21 @@ export const flows: Flow[] = [
             badge: 'declared FK',
             note: 'Declared relation; relationship_type is Aggregation. Endpoint table only — no chip.',
             fields: ['HcmEmploymentTerm.AgreementTerm = HcmAgreementTerm.RecId']
-          }
+          },
+          {
+            from: 'HcmWorkerAction',
+            to: 'HcmWorker',
+            fields: ['HcmWorkerAction.WorkerReference = HcmWorker.RecId'],
+            badge: 'declared FK',
+            note: 'The personnel action is about this worker',
+          },
+          {
+            from: 'HcmWorkerRehire',
+            to: 'HcmWorker',
+            fields: ['HcmWorkerRehire.WorkerReference = HcmWorker.RecId'],
+            badge: 'declared FK',
+            note: 'Whether the worker may be hired again',
+          },
         ],
         optional: true
       }
@@ -6948,6 +6996,260 @@ export const tableDefs: Record<string, TableDef> = {
       { name: "BenefitType", type: "Int64", fkTarget: "HcmBenefitType.RecId", note: "The benefit type the plan belongs to." },
       { name: "Description", type: "String", note: "Plan description." },
       { name: "PayrollImpact", type: "Enum", note: "How the plan affects payroll." },
+    ],
+  },
+
+  BusinessProcessHeader: {
+    name: "BusinessProcessHeader",
+    description: "One business process instance such as an onboarding or offboarding journey for a worker, created when the process is launched from a template.",
+    module: "Human Resources",
+    fields: [
+      { name: "ProcessId", type: "Guid", note: "Unique identifier of this business process instance." },
+      { name: "Name", type: "String", note: "Name of the business process instance." },
+      { name: "ProcessType", type: "Enum", note: "Kind of checklist: onboarding, offboarding or transition." },
+      { name: "SourceTemplate", type: "Int64", note: "Template the process was created from, which defines its tasks." },
+      { name: "Status", type: "Enum", note: "Current progress of the process: not started, in progress, completed or canceled." },
+      { name: "ProcessOwner", type: "Int64", fkTarget: "HcmWorker.RecId", note: "Worker responsible for owning and driving the process." },
+      { name: "HcmWorker", type: "Int64", fkTarget: "HcmWorker.RecId", note: "Worker the business process is being run for." },
+      { name: "TargetDate", type: "Date", note: "Date the process is intended to be finished by." },
+      { name: "StartDateTime", type: "UtcDateTime", note: "Date and time the process started." },
+      { name: "EndDateTime", type: "UtcDateTime", note: "Date and time the process ended or was closed." },
+    ],
+  },
+
+  BusinessProcessTask: {
+    name: "BusinessProcessTask",
+    description: "One task inside a business process instance, written when the process is started and updated as the task is carried out.",
+    module: "Human Resources",
+    fields: [
+      { name: "ProcessHeader", type: "Int64", fkTarget: "BusinessProcessHeader.RecId", note: "Business process this task belongs to." },
+      { name: "TaskId", type: "Guid", note: "Unique identifier of this task." },
+      { name: "Name", type: "String", note: "Name of the task shown to the people working on it." },
+      { name: "DueDate", type: "Date", note: "Date by which the task should be completed." },
+      { name: "Status", type: "Enum", note: "Current progress of the task: not started, in progress, completed or canceled." },
+      { name: "AssignedWorker", type: "Int64", fkTarget: "HcmWorker.RecId", note: "Worker the task is assigned to." },
+      { name: "AssignedPosition", type: "Int64", fkTarget: "HcmPosition.RecId", note: "Position the task is assigned to." },
+      { name: "CompletionDateTime", type: "UtcDateTime", note: "Date and time the task was completed." },
+      { name: "IsOptional", type: "Enum", note: "Whether the task is optional and does not block process completion." },
+      { name: "TemplateTask", type: "Int64", note: "Template task this task was created from." },
+    ],
+  },
+
+  BenefitPlan: {
+    name: "BenefitPlan",
+    description: "One benefit plan offering such as medical or life coverage that workers can enroll in, set up when the plan is configured.",
+    module: "Human Resources",
+    fields: [
+      { name: "PlanId", type: "String", note: "Identifier of the benefit plan." },
+      { name: "Program", type: "Int64", note: "Benefit program the plan belongs to." },
+      { name: "PlanType", type: "Int64", fkTarget: "BenefitPlanType.RecId", note: "Plan type category this benefit plan is grouped under." },
+      { name: "PlanTypeCode", type: "Enum", note: "Kind of coverage the plan provides, such as medical, dental, vision or life." },
+      { name: "LegalEntity", type: "Int64", fkTarget: "CompanyInfo.RecId", note: "Legal entity that offers this benefit plan." },
+      { name: "Status", type: "Enum", note: "Whether the plan is currently active or inactive." },
+      { name: "InceptionDate", type: "Date", note: "Date the benefit plan takes effect." },
+      { name: "ValidFrom", type: "UtcDateTime", note: "Date and time the plan record becomes effective." },
+      { name: "ValidTo", type: "UtcDateTime", note: "Date and time the plan record stops being effective." },
+      { name: "PlanContribution", type: "Enum", note: "Who contributes to the plan cost: employee only, employer only or both." },
+    ],
+  },
+
+  BenefitPlanType: {
+    name: "BenefitPlanType",
+    description: "One category of benefit plan such as medical or dental, configured once and referenced by benefit plans.",
+    module: "Human Resources",
+    fields: [
+      { name: "PlanTypeId", type: "String", note: "Identifier of the benefit plan type." },
+      { name: "PlanTypeCode", type: "Enum", note: "Kind of coverage this type represents, such as medical, dental or life." },
+      { name: "Description", type: "String", note: "Text describing the plan type." },
+      { name: "ConcurrentEnrollment", type: "Enum", note: "Whether a worker may be enrolled in more than one plan of this type at once." },
+      { name: "DesigneeType", type: "Enum", note: "Type of designee or dependent allowed for this plan type." },
+    ],
+  },
+
+  BenefitCoverageOption: {
+    name: "BenefitCoverageOption",
+    description: "One coverage option offered under a benefit plan, such as employee-only or family coverage, set up when configuring plan options.",
+    module: "Human Resources",
+    fields: [
+      { name: "CoverageOptionId", type: "String", note: "Identifier of the coverage option." },
+      { name: "CoverageCode", type: "Enum", note: "Level or basis of coverage, such as employee only, family or a multiple of salary." },
+      { name: "Description", type: "String", note: "Text describing the coverage option." },
+      { name: "Status", type: "Enum", note: "Whether the coverage option is active or inactive." },
+      { name: "Percent", type: "Real", note: "Percentage of salary or base amount that the option covers." },
+      { name: "PercentMinimum", type: "Real", note: "Lowest percentage a worker may elect for this option." },
+      { name: "PercentMaximum", type: "Real", note: "Highest percentage a worker may elect for this option." },
+      { name: "MaxNumberOfDepBen", type: "Int", note: "Maximum number of dependents allowed under this option." },
+    ],
+  },
+
+  BenefitEligibilityRule: {
+    name: "BenefitEligibilityRule",
+    description: "One benefits eligibility rule defining which workers qualify for a plan, set up when eligibility rules are configured.",
+    module: "Human Resources",
+    fields: [
+      { name: "EligibilityRuleId", type: "String", note: "Identifier of the eligibility rule." },
+      { name: "Description", type: "String", note: "Text describing the eligibility rule." },
+      { name: "EmplStatus", type: "Enum", note: "Employment status a worker must have to qualify under this rule." },
+      { name: "EmployeeType", type: "Enum", note: "Employment type a worker must have, such as employee or contractor." },
+      { name: "EmploymentCategoryId", type: "String", note: "Employment category a worker must belong to when the category check is used." },
+      { name: "NewHireEnrollmentPeriod", type: "Int", note: "Number of days after the hire date in which a new hire stays eligible to enroll." },
+      { name: "ValidFrom", type: "UtcDateTime", note: "Date and time the rule becomes effective." },
+      { name: "ValidTo", type: "UtcDateTime", note: "Date and time the rule stops being effective." },
+      { name: "FormerEmploymentStatus", type: "Enum", note: "Previous employment status a worker may have had to still qualify." },
+    ],
+  },
+
+  BenefitPlanEmployee: {
+    name: "BenefitPlanEmployee",
+    description: "One worker's enrollment in a benefit plan for a coverage period, written when the worker enrolls, waives or changes coverage.",
+    module: "Human Resources",
+    fields: [
+      { name: "Worker", type: "Int64", fkTarget: "HcmWorker.RecId", note: "Worker covered by this enrollment." },
+      { name: "Plan", type: "Int64", fkTarget: "BenefitPlan.RecId", note: "Benefit plan the worker is enrolled in." },
+      { name: "Program", type: "Int64", note: "Benefit program the enrollment belongs to." },
+      { name: "PlanTypeCode", type: "Enum", note: "Kind of coverage enrolled in, such as medical, dental or life." },
+      { name: "Status", type: "Enum", note: "Whether the worker selected or waived this plan." },
+      { name: "CoverageOption", type: "Int64", fkTarget: "BenefitCoverageOption.RecId", note: "Coverage option chosen for the enrollment." },
+      { name: "CoverageStartDate", type: "Date", note: "Date the worker's coverage starts." },
+      { name: "CoverageEndDate", type: "Date", note: "Date the worker's coverage ends." },
+      { name: "EnrollmentConfirmed", type: "Enum", note: "Whether the enrollment has been confirmed." },
+      { name: "LifeEvent", type: "Enum", note: "Whether this version of the enrollment comes from a life event." },
+    ],
+  },
+
+  LeavePlan: {
+    name: "LeavePlan",
+    description: "One leave plan defining how leave accrues for enrolled workers, set up when leave plans are configured.",
+    module: "Human Resources",
+    fields: [
+      { name: "Name", type: "String", note: "Name of the leave plan." },
+      { name: "Description", type: "String", note: "Text describing the leave plan." },
+      { name: "Type", type: "Int64", fkTarget: "LeaveType.RecId", note: "Leave type the plan accrues balances for." },
+      { name: "StartDate", type: "Date", note: "Date the leave plan becomes active." },
+      { name: "AccrualFrequency", type: "Enum", note: "How often leave accrues under the plan, such as daily, monthly or annually." },
+      { name: "AccrualPeriodBasis", type: "Enum", note: "Period used as the basis for calculating accrual." },
+      { name: "Policy", type: "Int64", note: "Buy and sell policy applied to this leave plan." },
+    ],
+  },
+
+  LeaveType: {
+    name: "LeaveType",
+    description: "One leave type such as annual leave or parental leave, set up when leave types are configured.",
+    module: "Human Resources",
+    fields: [
+      { name: "Type", type: "String", note: "Identifier of the leave type." },
+      { name: "Description", type: "String", note: "Text describing the leave type." },
+      { name: "Category", type: "Enum", note: "Whether the leave is scheduled or unscheduled." },
+      { name: "RequestType", type: "Enum", note: "Whether requests of this type are time off or leave of absence." },
+      { name: "LeaveAmountUnit", type: "Enum", note: "Unit leave for this type is requested and tracked in: hours or days." },
+      { name: "RoundingType", type: "Enum", note: "How requested leave amounts are rounded." },
+      { name: "RoundingPrecision", type: "Real", note: "Step size used when rounding requested leave amounts." },
+      { name: "CarryForwardLeaveType", type: "Int64", fkTarget: "LeaveType.RecId", note: "Leave type that carried-forward balances from this type are moved into." },
+      { name: "ExpirationRuleDuration", type: "Int", note: "How long a carried-forward balance stays valid, in days or months." },
+      { name: "EarningCode", type: "Int64", fkTarget: "PayrollEarningCode.RecId", note: "Payroll earning code associated with this leave type." },
+    ],
+  },
+
+  LeaveEnrollment: {
+    name: "LeaveEnrollment",
+    description: "One worker's enrollment in a leave plan defining when the worker accrues leave, written when the worker is enrolled in the plan.",
+    module: "Human Resources",
+    fields: [
+      { name: "Worker", type: "Int64", fkTarget: "HcmWorker.RecId", note: "Worker enrolled in the leave plan." },
+      { name: "Plan", type: "Int64", fkTarget: "LeavePlan.RecId", note: "Leave plan the worker is enrolled in." },
+      { name: "StartDate", type: "Date", note: "Date the worker's enrollment starts." },
+      { name: "EndDate", type: "Date", note: "Date the worker's enrollment ends." },
+      { name: "IsAccrualSuspended", type: "Enum", note: "Whether leave accrual is currently suspended for this enrollment." },
+      { name: "AccrualStartDate", type: "Date", note: "Date from which leave starts accruing for the worker." },
+      { name: "CustomDate", type: "Date", note: "Custom date used as the basis for tier or accrual calculation." },
+      { name: "TierBasis", type: "Enum", note: "Date basis used to determine which accrual tier the worker falls in." },
+    ],
+  },
+
+  LeaveRequest: {
+    name: "LeaveRequest",
+    description: "One leave request header submitted by or for a worker, written when the request is created and updated through approval.",
+    module: "Human Resources",
+    fields: [
+      { name: "RequestId", type: "String", note: "Identifier of the leave request." },
+      { name: "Worker", type: "Int64", fkTarget: "HcmWorker.RecId", note: "Worker the leave request is for." },
+      { name: "RequestDate", type: "Date", note: "Date the leave request was raised." },
+      { name: "Status", type: "Enum", note: "Approval status of the request, such as submitted, approved, denied or canceled." },
+      { name: "LeaveClassification", type: "Enum", note: "Whether the request is time off or a leave of absence." },
+      { name: "Comment", type: "String", note: "Comment entered with the leave request." },
+      { name: "SubmittedByUser", type: "String", fkTarget: "UserInfo.id", note: "User account that submitted the leave request." },
+      { name: "ReasonCode", type: "Int64", fkTarget: "HcmReasonCode.RecId", note: "Reason code given for the leave request." },
+      { name: "IsSubmittedOnBehalfOf", type: "Enum", note: "Whether the request was submitted on the worker's behalf." },
+    ],
+  },
+
+  LeaveRequestDetail: {
+    name: "LeaveRequestDetail",
+    description: "One dated line of a leave request showing the leave type and amount taken, written when the request is created or changed.",
+    module: "Human Resources",
+    fields: [
+      { name: "Request", type: "Int64", fkTarget: "LeaveRequest.RecId", note: "Leave request this detail line belongs to." },
+      { name: "LeaveType", type: "Int64", fkTarget: "LeaveType.RecId", note: "Leave type requested on this day." },
+      { name: "LeaveDate", type: "Date", note: "Date the leave is taken." },
+      { name: "Amount", type: "Real", note: "Leave amount requested for this date." },
+      { name: "HalfDayDefinition", type: "Enum", note: "Which half of the day is taken when the request is for a half day." },
+    ],
+  },
+
+  LeaveBankTransaction: {
+    name: "LeaveBankTransaction",
+    description: "One movement in a worker's leave balance ledger such as accrual, request or adjustment, written whenever the balance changes.",
+    module: "Human Resources",
+    fields: [
+      { name: "Worker", type: "Int64", fkTarget: "HcmWorker.RecId", note: "Worker whose leave balance changed." },
+      { name: "LeaveType", type: "Int64", fkTarget: "LeaveType.RecId", note: "Leave type the transaction affects." },
+      { name: "LeavePlan", type: "Int64", fkTarget: "LeavePlan.RecId", note: "Leave plan the transaction was generated from." },
+      { name: "TransactionDate", type: "Date", note: "Date the balance transaction took effect." },
+      { name: "TransactionType", type: "Enum", note: "Kind of balance movement, such as accrual, request, grant or adjustment." },
+      { name: "Amount", type: "Real", note: "Signed leave quantity added to or deducted from the balance." },
+      { name: "HalfDayDefinition", type: "Enum", note: "Which half of the day the transaction covers when it is a half day." },
+      { name: "Comment", type: "String", note: "Comment recorded with the balance transaction." },
+      { name: "ReasonCode", type: "Int64", fkTarget: "HcmReasonCode.RecId", note: "Reason code explaining the balance transaction." },
+      { name: "TransactionNumber", type: "Real", note: "Line number within the same worker, leave type, transaction type and date; not a unique id." },
+    ],
+  },
+
+  HcmWorkerAction: {
+    name: "HcmWorkerAction",
+    description: "Personnel action header recording a planned or completed change to a worker, created when the action is submitted.",
+    module: "Human Resources",
+    fields: [
+      { name: "WorkerReference", type: "Int64", fkTarget: "HcmWorker.RecId", note: "Worker the personnel action applies to." },
+      { name: "ActionState", type: "Int64", fkTarget: "HcmActionState.RecId", note: "State record holding the action's processing status and workflow information." },
+      { name: "EffectiveOn", type: "UtcDateTime", note: "Date and time the personnel action takes effect." },
+      { name: "PersonnelActionOriginationPoint", type: "Enum", note: "Where the action originated, such as a worker hire, transfer or termination." },
+    ],
+  },
+
+  HcmWorkerActionTerminate: {
+    name: "HcmWorkerActionTerminate",
+    description: "Termination details attached to a worker personnel action, written when a worker is terminated.",
+    module: "Human Resources",
+    fields: [
+      { name: "ActionState", type: "Int64", fkTarget: "HcmActionState.RecId", note: "Personnel action this termination detail belongs to." },
+      { name: "TerminationDate", type: "UtcDateTime", note: "Date the worker's termination takes effect." },
+      { name: "LastDayWorked", type: "UtcDateTime", note: "Last day the worker works before termination." },
+      { name: "TerminationReasonCode", type: "Int64", fkTarget: "HcmReasonCode.RecId", note: "Reason code explaining why the worker is being terminated." },
+      { name: "TerminateBenefits", type: "Enum", note: "Whether the worker's benefit enrollments end on termination." },
+      { name: "TerminateFixedComp", type: "Enum", note: "Whether the worker's fixed compensation ends on termination." },
+      { name: "TerminateVarComp", type: "Enum", note: "Whether the worker's variable compensation awards end on termination." },
+      { name: "AllowRehire", type: "Enum", note: "Whether the worker is eligible to be rehired later." },
+      { name: "BenefitsEndDateTime", type: "UtcDateTime", note: "Date and time the worker's benefits end." },
+    ],
+  },
+
+  HcmWorkerRehire: {
+    name: "HcmWorkerRehire",
+    description: "Rehire eligibility detail for a worker, written when the worker's termination is processed.",
+    module: "Human Resources",
+    fields: [
+      { name: "WorkerReference", type: "Int64", fkTarget: "HcmWorker.RecId", note: "Worker the rehire eligibility applies to." },
+      { name: "AllowRehire", type: "Enum", note: "Whether the worker is eligible to be rehired." },
     ],
   },
 
