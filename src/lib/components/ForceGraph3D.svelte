@@ -30,7 +30,7 @@
   const DEFAULT_CAMERA = { x: 300, y: 225, z: 420 } // dist ≈ 563
   const CAMERA_LOOK_AT = { x: 0, y: 0, z: 0 }
   const FIT_PAD = 24 // zoomToFit margin — breathing room after refit
-  const NAME_ALL_MAX = 40 // above this, only the hovered neighbourhood gets names
+  const NAMED_MAX = 40 // tables added later get a name when pointed at
   const ZOOM_MIN_DIST = 40
   const ZOOM_MAX_DIST = 1500
   const ZOOM_EASE_MS = 320
@@ -162,7 +162,7 @@
     return tex
   }
 
-  const isNamed = (table) => table === centre || sliceNodes.length <= NAME_ALL_MAX
+  const isNamed = (table) => table === centre || sliceNodes.indexOf(table) < NAMED_MAX
 
   function buildNodeObject(node) {
     const accent = node.color

@@ -22,6 +22,7 @@
     CANONICAL_MODULES,
     requestExpand,
     NODE_CAP,
+    resetGraph,
     setShowPlumbing,
     toggleModule,
     setAllModules,
@@ -326,7 +327,11 @@
     searchState === 'done' && pathResults.length > 0
       ? selectSlice(toLegacyShape(visiblePaths), { cap: 40, specMap: getSpecificityMap() })
       : null
-  $: if (slice) liveNodes = new Set(slice.nodes)
+  $: if (slice) startGraph(slice)
+  function startGraph({ nodes }) {
+    liveNodes = new Set(nodes)
+    resetGraph()
+  }
 
   $: metaMap = buildMeta(pathResults)
   function buildMeta(results) {
@@ -357,9 +362,9 @@
     sp.set('graph', '1')
     // NOTE: read $graphState directly, NOT the $: derived graphStateSnap —
     // deriveds flush AFTER the sync click handler, so reading them here would
-    // serialize the PRE-toggle visibleModules/expandedSet (2e6abc5 family).
+    // serialize the PRE-toggle visibleModules/expandedBatches (2e6abc5 family).
     const snap = $graphState
-    const ex = [...snap.expandedSet]
+    const ex = [...new Set(snap.expandedBatches.map((b) => b.table))]
     ex.length ? sp.set('expand', ex.join(',')) : sp.delete('expand')
     const mods = snap.visibleModules
     mods.length && mods.length < CANONICAL_MODULES.length ? sp.set('modules', mods.join(',')) : sp.delete('modules')
@@ -371,7 +376,13 @@
     const sp = new URLSearchParams(location.search)
     from ? sp.set('from', from) : sp.delete('from')
     to ? sp.set('to', to) : sp.delete('to')
+    sp.delete('expand')
     history.replaceState(history.state, '', `${location.pathname}?${sp.toString()}`)
+  }
+
+  function showAllPaths() {
+    showAll = true
+    syncPairUrl(searched.from, searched.to)
   }
 
   function enableGraph() {
@@ -440,8 +451,10 @@
   async function replayFromUrl() {
     if (replaying || !sigmaApi || !slice) return
     replaying = true
+    const start = slice
     for (const t of replayQueue) {
-      if (liveNodes.has(t) || !getForwardMap()) continue
+      if (left || !sigmaApi || slice !== start) break
+      if (!getForwardMap()) continue
       const cands = newNeighbours(t)
       const { accepted } = requestExpand(t, cands)
       if (accepted.length) {
@@ -457,6 +470,7 @@
     }
     replayQueue = []
     replaying = false
+    if (!left && slice === start) syncGraphUrl()
   }
   $: if (sigmaApi && graphOn && slice && replayQueue.length > 0 && !replaying) replayFromUrl()
 
@@ -1312,7 +1326,7 @@
       </ol>
 
       {#if !showAll && pathResults.length > FIRST_PATHS}
-        <button type="button" class="btn more" on:click={() => (showAll = true)}>
+        <button type="button" class="btn more" on:click={showAllPaths}>
           Show {pathResults.length - FIRST_PATHS} more paths
         </button>
       {:else if truncated && graphAvailable}
