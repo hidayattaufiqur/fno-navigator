@@ -3139,7 +3139,7 @@ export const tableDefs: Record<string, TableDef> = {
       {
         name: "CreditMax",
         type: "Real",
-        note: "Credit limit in the account currency; 0 means no limit enforced.",
+        note: "Credit limit in the accounting currency",
       },
     ],
   },
@@ -3174,12 +3174,12 @@ export const tableDefs: Record<string, TableDef> = {
       {
         name: "PrimaryContactEmail",
         type: "Int64",
-        note: "Primary email address (denormalised)",
+        note: "Points to the LogisticsElectronicAddress row of the primary email; the address itself is in its Locator field",
       },
       {
         name: "PrimaryContactPhone",
         type: "Int64",
-        note: "Primary phone number (denormalised)",
+        note: "Points to the LogisticsElectronicAddress row of the primary phone; the number itself is in its Locator field",
       },
       {
         name: "InstanceRelationType",
@@ -3284,7 +3284,7 @@ export const tableDefs: Record<string, TableDef> = {
       {
         name: "ElectronicAddressRoles",
         type: "String",
-        note: "Comma-separated roles (Billing, Shipping, Notification)",
+        note: "Purposes of the address, separated by semicolons",
       },
     ],
   },
@@ -3302,7 +3302,7 @@ export const tableDefs: Record<string, TableDef> = {
       {
         name: "relation",
         type: "Enum",
-        note: "Party/product scope of the trade agreement line (price, discount, line discount, multiline discount).",
+        note: "Kind of agreement: price, line discount, multiline discount or total discount, each for sales or purchase",
       },
       {
         name: "AccountCode",
@@ -3358,7 +3358,7 @@ export const tableDefs: Record<string, TableDef> = {
       {
         name: "relation",
         type: "Enum",
-        note: "Party/product scope of the trade agreement line (price, discount, line discount, multiline discount).",
+        note: "Kind of agreement: price, line discount, multiline discount or total discount, each for sales or purchase",
       },
       {
         name: "AccountCode",
@@ -3449,13 +3449,13 @@ export const tableDefs: Record<string, TableDef> = {
       {
         name: "RecId",
         type: "Int64",
-        note: "System primary key.",
+        note: "System record id. The primary key of this table is InventTransId",
       },
       {
         name: "QuotationId",
         type: "String",
         fkTarget: "SalesQuotationTable.QuotationId",
-        note: "Parent quotation header reference \u2014 composite logical PK with LineNum.",
+        note: "The quotation the line belongs to. The unique line key is InventTransId",
       },
       {
         name: "LineNum",
@@ -3575,7 +3575,7 @@ export const tableDefs: Record<string, TableDef> = {
   },
   CustConfirmSalesLink: {
     name: "CustConfirmSalesLink",
-    description: "Link between a posted sales order confirmation and the sales order lines it was created from; lets a confirmation be traced back to its order.",
+    description: "Links a posted confirmation to its sales order. It is on header level; the lines are in CustConfirmTrans.",
     module: "Accounts Receivable",
     fields: [
       {
@@ -3629,7 +3629,7 @@ export const tableDefs: Record<string, TableDef> = {
         name: "CustAccount",
         type: "String",
         fkTarget: "CustTable.AccountNum",
-        note: "Ordering/ship-to customer account.",
+        note: "Customer who places the order. The delivery address is stored separately",
       },
       {
         name: "InvoiceAccount",
@@ -3640,7 +3640,7 @@ export const tableDefs: Record<string, TableDef> = {
       {
         name: "SalesStatus",
         type: "Enum",
-        note: "Overall order status: Open order / Delivered / Invoiced / Cancelled.",
+        note: "Order status: open order (value Backorder in code), delivered, invoiced or canceled",
       },
       {
         name: "DocumentStatus",
@@ -3677,12 +3677,12 @@ export const tableDefs: Record<string, TableDef> = {
         name: "SalesId",
         type: "String",
         fkTarget: "SalesTable.SalesId",
-        note: "Parent sales order \u2014 part of the composite logical primary key.",
+        note: "The sales order the line belongs to",
       },
       {
         name: "LineNum",
         type: "Real",
-        note: "Line sequence; together with SalesId forms the natural compound key.",
+        note: "Sort order of the line in the order. The unique line key is InventTransId",
       },
       {
         name: "ItemId",
@@ -3778,7 +3778,7 @@ export const tableDefs: Record<string, TableDef> = {
       {
         name: "ItemType",
         type: "Enum",
-        note: "Item / Service / BOM \u2014 controls whether inventory transactions are created.",
+        note: "Item or service. Older values such as BOM are no longer used",
       },
       {
         name: "Product",
@@ -3872,7 +3872,7 @@ export const tableDefs: Record<string, TableDef> = {
       {
         name: "WorkType",
         type: "Enum",
-        note: "Pick or Put \u2014 each work order contains at least one Pick and one Put line.",
+        note: "What the worker does: pick, put, count, print, adjust and more. Normal order work has at least one pick and one put",
       },
       {
         name: "ItemId",
@@ -3890,11 +3890,6 @@ export const tableDefs: Record<string, TableDef> = {
         name: "QtyWork",
         type: "Real",
         note: "Quantity to be handled by this work line (pick/put quantity).",
-      },
-      {
-        name: "QtyWork",
-        type: "Real",
-        note: "Actual quantity confirmed by the worker on the mobile device.",
       },
     ],
   },
@@ -3924,12 +3919,12 @@ export const tableDefs: Record<string, TableDef> = {
       {
         name: "ShipmentStatus",
         type: "Enum",
-        note: "Open / Released / Shipped / Cancelled \u2014 gates warehouse and carrier actions.",
+        note: "Progress of the shipment: open, waved, in process, loaded, shipped or received",
       },
       {
         name: "CarrierCode",
         type: "String",
-        note: "Carrier account booked for this shipment.",
+        note: "Shipping carrier of the shipment",
       },
     ],
   },
@@ -3947,7 +3942,7 @@ export const tableDefs: Record<string, TableDef> = {
       {
         name: "LoadStatus",
         type: "Enum",
-        note: "Open / Released / Shipped / Invoiced \u2014 mirrors the outbound fulfillment lifecycle.",
+        note: "Progress of the load: open, posted, waved, in process, loaded, shipped or received",
       },
       {
         name: "ModeCode",
@@ -4022,7 +4017,7 @@ export const tableDefs: Record<string, TableDef> = {
       {
         name: "InvoiceId",
         type: "String",
-        note: "Invoice number (part of compound PK with InvoiceDate and SalesId).",
+        note: "Invoice number. Not unique alone: also match company and invoice date",
       },
       {
         name: "SalesId",
@@ -4040,7 +4035,7 @@ export const tableDefs: Record<string, TableDef> = {
         name: "OrderAccount",
         type: "String",
         fkTarget: "CustTable.AccountNum",
-        note: "Ordering customer (ship-to) \u2014 may differ from InvoiceAccount in third-party billing.",
+        note: "Customer who placed the order. The delivery address is stored separately",
       },
       {
         name: "InvoiceDate",
@@ -4050,7 +4045,7 @@ export const tableDefs: Record<string, TableDef> = {
       {
         name: "InvoiceAmount",
         type: "Real",
-        note: "Total invoice amount in the accounting currency.",
+        note: "Invoice total in the transaction currency. InvoiceAmountMST has the accounting currency",
       },
       {
         name: "SumTax",
@@ -4079,7 +4074,7 @@ export const tableDefs: Record<string, TableDef> = {
       {
         name: "ConfirmId",
         type: "String",
-        note: "Confirmation document number; unique identifier for this posted confirmation",
+        note: "Confirmation number. Not guaranteed unique: use it with ConfirmDate or SalesId",
       },
       {
         name: "SalesId",
@@ -4205,7 +4200,7 @@ export const tableDefs: Record<string, TableDef> = {
       {
         name: "PackingSlipId",
         type: "String",
-        note: "Packing slip document number; unique identifier for this posted delivery note",
+        note: "Packing slip number. Not guaranteed unique: use it with DeliveryDate or SalesId",
       },
       {
         name: "SalesId",
@@ -4449,7 +4444,7 @@ export const tableDefs: Record<string, TableDef> = {
         name: "InvoiceId",
         type: "String",
         fkTarget: "CustInvoiceJour.InvoiceId",
-        note: "Parent invoice reference \u2014 joins to CustInvoiceJour (SO invoice) or CustInvoiceTable (FTI).",
+        note: "Invoice number; joins to CustInvoiceJour for sales order and free text invoices",
       },
       {
         name: "SalesId",
@@ -4526,7 +4521,7 @@ export const tableDefs: Record<string, TableDef> = {
       {
         name: "TransType",
         type: "Enum",
-        note: "Invoice / Payment / CreditNote / Interest / WriteOff / etc.",
+        note: "Where the transaction came from, for example a sales order, payment, interest, collection letter or general journal",
       },
       {
         name: "Closed",
@@ -4549,7 +4544,7 @@ export const tableDefs: Record<string, TableDef> = {
       {
         name: "Voucher",
         type: "String",
-        note: "GL voucher number \u2014 joins this row to CustInvoiceJour.Voucher or LedgerJournalTrans.Voucher.",
+        note: "Voucher of the posting; matches LedgerVoucher on the invoice journal",
       },
       {
         name: "TaxCode",
@@ -4560,7 +4555,7 @@ export const tableDefs: Record<string, TableDef> = {
       {
         name: "TaxAmount",
         type: "Real",
-        note: "Calculated tax amount in the tax currency.",
+        note: "Tax amount in the accounting currency. TaxAmountCur has the transaction currency",
       },
       {
         name: "TaxBaseAmount",
@@ -4627,7 +4622,7 @@ export const tableDefs: Record<string, TableDef> = {
       {
         name: "TaxCalcMethod",
         type: "Enum",
-        note: "Calculation method enum: 0=Whole amount, 1=Interval, 2=Whole amount per unit, 3=Interval per unit",
+        note: "Whether the rate is taken on the whole amount or per interval",
       },
       {
         name: "TaxBase",
@@ -4672,7 +4667,7 @@ export const tableDefs: Record<string, TableDef> = {
       {
         name: "TaxGroupSetup",
         type: "Enum",
-        note: "Tax direction enum controlling whether this group applies to sales, purchases, or both",
+        note: "Whether the group is built from sales tax codes or from tax jurisdictions",
       },
       {
         name: "TaxGroupRounding",
@@ -4682,7 +4677,7 @@ export const tableDefs: Record<string, TableDef> = {
       {
         name: "TaxPrintDetail",
         type: "Enum",
-        note: "Controls level of tax detail printed on documents: 0=Summary, 1=Per tax code, 2=Full detail",
+        note: "How tax is printed on documents: per tax code, per tax group, or no detail",
       },
       {
         name: "TaxReverseOnCashDisc",
@@ -4762,7 +4757,7 @@ export const tableDefs: Record<string, TableDef> = {
       {
         name: "TransOpen",
         type: "Int64",
-        note: "Reference to the settlement group record while the settlement is open.",
+        note: "The CustTransOpen row that was settled",
       },
     ],
   },
@@ -4780,7 +4775,7 @@ export const tableDefs: Record<string, TableDef> = {
       {
         name: "JournalType",
         type: "Enum",
-        note: "Daily / Customer / Vendor / Bank / etc. \u2014 controls which account types are allowed on lines.",
+        note: "Kind of journal, for example daily, customer payment, vendor payment, vendor invoice recording or fixed assets",
       },
       {
         name: "JournalName",
@@ -4820,7 +4815,7 @@ export const tableDefs: Record<string, TableDef> = {
       {
         name: "AccountType",
         type: "Enum",
-        note: "Ledger / Customer / Vendor / Bank / FixedAsset \u2014 determines FK target of AccountNum.",
+        note: "What the account is: ledger, customer, vendor, project, fixed asset or bank. It decides how LedgerDimension must be read; there is no AccountNum field here",
       },
       {
         name: "LedgerDimension",
@@ -4976,7 +4971,7 @@ export const tableDefs: Record<string, TableDef> = {
       {
         name: "DiscMethod",
         type: "Enum",
-        note: "Enum: 0 = Percentage, 1 = Fixed amount",
+        note: "How the discount date is counted: net days, current month, quarter, year or week, cash on delivery, or a cut-off date",
       },
       {
         name: "Percent",
@@ -5011,7 +5006,7 @@ export const tableDefs: Record<string, TableDef> = {
       { name: "RecId", type: "Int64", note: "Surrogate primary key" },
       { name: "PurchReqId", type: "String", note: "Human-readable requisition number (e.g. PR-000123); business key" },
       { name: "PurchReqName", type: "String", note: "Description / title of the requisition" },
-      { name: "RequisitionStatus", type: "Enum", note: "Enum: Draft=0, InReview=1, Approved=2, Closed=3, Cancelled=4" },
+      { name: "RequisitionStatus", type: "Enum", note: "Draft, in review, rejected, approved, canceled or closed" },
       { name: "RequisitionPurpose", type: "Enum", note: "Enum: Consumption=0 (generates PO), Replenishment=1 (feeds master plan)" },
       { name: "RequiredDate", type: "Date", note: "Requested delivery date across the requisition" },
       { name: "Originator", type: "Int64", fkTarget: "HcmWorker.RecId", note: "Worker who created the requisition" },
@@ -5050,7 +5045,7 @@ export const tableDefs: Record<string, TableDef> = {
       { name: "PaymTermId", type: "String", fkTarget: "PaymTerm.PaymTermId", note: "Default payment terms (e.g. Net30)" },
       { name: "DlvTerm", type: "String", fkTarget: "DlvTerm.Code", note: "Default delivery terms for purchase orders from this vendor." },
       { name: "TaxGroup", type: "String", fkTarget: "TaxGroupHeading.TaxGroup", note: "Sales-tax group applied to vendor transactions" },
-      { name: "Blocked", type: "Enum", note: "Hold status: No, Collection, All (invoice and payment blocking)." },
+      { name: "Blocked", type: "Enum", note: "What is on hold: nothing, invoices, payments, requisitions, purchase orders or everything. Never means it is never put on hold for inactivity" },
       { name: "OneTimeVendor", type: "Enum", note: "Flag for auto-created one-time vendor accounts" },
     ],
   },
@@ -5065,7 +5060,7 @@ export const tableDefs: Record<string, TableDef> = {
       { name: "OrderAccount", type: "String", fkTarget: "VendTable.AccountNum", note: "Vendor account placing the order from; drives default fields" },
       { name: "InvoiceAccount", type: "String", fkTarget: "VendTable.AccountNum", note: "Vendor account for invoicing (may differ from OrderAccount)" },
       { name: "PurchStatus", type: "Enum", note: "Enum: None=0, Backorder=1, Received=2, Invoiced=3, Canceled=4 (AOT symbols; Backorder is displayed as \"Open order\")" },
-      { name: "DocumentStatus", type: "Enum", note: "Enum tracks document progress: None, PurchaseOrder, ProductReceipt, Invoice" },
+      { name: "DocumentStatus", type: "Enum", note: "Highest document posted for the order: none, purchase order, receipts list, packing slip (product receipt) or invoice" },
       { name: "CurrencyCode", type: "String", fkTarget: "Currency.CurrencyCode", note: "Transaction currency for the order" },
       { name: "Payment", type: "String", fkTarget: "PaymTerm.PaymTermId", note: "Default payment terms for the purchase order." },
       { name: "DeliveryDate", type: "Date", note: "Requested delivery date on the header" },
@@ -5150,7 +5145,7 @@ export const tableDefs: Record<string, TableDef> = {
       {
         name: "ParmId",
         type: "String",
-        note: "Internal parameter key linking this header to its VendInvoiceInfoLine rows and the posting session",
+        note: "Id of the posting session. The header is identified by ParmId and TableRefId together",
       },
       {
         name: "PurchId",
@@ -5188,7 +5183,7 @@ export const tableDefs: Record<string, TableDef> = {
       {
         name: "MatchStatus",
         type: "Enum",
-        note: "Enum: invoice-to-PO matching status (Passed, Failed, Not applicable, etc.)",
+        note: "Whether the invoice is still waiting for matching. It does not say if matching passed",
       },
       {
         name: "Approved",
@@ -5213,7 +5208,7 @@ export const tableDefs: Record<string, TableDef> = {
         name: "ParmId",
         type: "String",
         fkTarget: "VendInvoiceInfoTable.ParmId",
-        note: "FK to the parent pending invoice header via the posting session parameter key",
+        note: "Id of the posting session. Join to the header on ParmId and TableRefId together",
       },
       {
         name: "ItemId",
@@ -5270,9 +5265,9 @@ export const tableDefs: Record<string, TableDef> = {
     docsUrl: "https://learn.microsoft.com/en-us/common-data-model/schema/core/operationscommon/tables/finance/accountspayable/transaction/vendinvoicetrans",
     fields: [
       { name: "RecId", type: "Int64", note: "Surrogate primary key" },
-      { name: "InvoiceId", type: "String", fkTarget: "VendInvoiceJour.InvoiceId", note: "Invoice number; combined with VendAccount identifies the journal header" },
+      { name: "InvoiceId", type: "String", fkTarget: "VendInvoiceJour.InvoiceId", note: "Invoice number. Match the header with PurchID, InvoiceId, InvoiceDate, numberSequenceGroup and InternalInvoiceId together" },
       { name: "PurchID", type: "String", fkTarget: "PurchTable.PurchId", note: "Purchase order number the invoice line originates from (capital ID in AOT). Declared header FK; the PO-line match is the field pair below, not a schema FK." },
-      { name: "LineNum", type: "Real", note: "EDT LineNum — a decimal line sequence on the invoice line, not the PO line number. Do not join this to PurchLine.LineNumber" },
+      { name: "LineNum", type: "Real", note: "Line number stored as a decimal. For purchase order lines it is copied from the order line number, but join on PurchaseLineLineNumber" },
       { name: "PurchaseLineLineNumber", type: "Int64", note: "EDT TradeLineNumber — the PO line number. Pair with PurchID to match PurchLine.LineNumber; field match, not a declared FK" },
       { name: "ItemId", type: "String", fkTarget: "InventTable.ItemId", note: "Product invoiced on this line" },
       { name: "Qty", type: "Real", note: "Invoiced quantity" },
@@ -5287,27 +5282,27 @@ export const tableDefs: Record<string, TableDef> = {
     module: "Accounts Payable",
     docsUrl: "https://learn.microsoft.com/en-us/common-data-model/schema/core/operationscommon/tables/finance/accountspayable/transaction/vendtrans",
     fields: [
-      { name: "RecId", type: "Int64", note: "Surrogate primary key; referenced by VendSettlement and VendInvoiceJour" },
+      { name: "RecId", type: "Int64", note: "System record id; VendTransOpen and VendSettlement point to it" },
       { name: "AccountNum", type: "String", fkTarget: "VendTable.AccountNum", note: "Vendor account; the AP subledger account" },
       { name: "Voucher", type: "String", note: "GL voucher number; links this AP transaction to GeneralJournalEntry" },
       { name: "TransDate", type: "Date", note: "Accounting date of the transaction" },
-      { name: "AmountMST", type: "Real", note: "Amount in accounting currency; negative = vendor credit (payment)" },
+      { name: "AmountMST", type: "Real", note: "Amount in the accounting currency. An invoice is negative (credit), a payment is positive (debit)" },
       { name: "AmountCur", type: "Real", note: "Amount in transaction currency" },
       { name: "CurrencyCode", type: "String", fkTarget: "Currency.CurrencyCode", note: "Transaction currency of this entry" },
       { name: "Invoice", type: "String", note: "Vendor invoice number stored for reference and matching" },
-      { name: "TransType", type: "Enum", note: "Enum: VendorBalance=0, CreditNote=1, Payment=2, etc.; determines debit/credit nature" },
+      { name: "TransType", type: "Enum", note: "Where the transaction came from, for example a purchase order, vendor invoice, payment or settlement" },
     ],
   },
 
   VendSettlement: {
     name: "VendSettlement",
-    description: "Vendor settlement record. Links one AP debit transaction (invoice) to one AP credit transaction (payment or credit note) with the settled amount; created by the settlement engine.",
+    description: "Links two vendor transactions, usually an invoice and a payment or credit note, with the amount that was settled.",
     module: "Accounts Payable",
     docsUrl: "https://learn.microsoft.com/en-us/common-data-model/schema/core/operationscommon/tables/finance/bank/transaction/vendsettlement",
     fields: [
       { name: "RecId", type: "Int64", note: "Surrogate primary key" },
-      { name: "TransRecId", type: "Int64", fkTarget: "VendTrans.RecId", note: "FK to the invoice (debit) VendTrans record being settled" },
-      { name: "OffsetRecid", type: "Int64", fkTarget: "VendTrans.RecId", note: "RecId of the offset (payment) VendTrans transaction." },
+      { name: "TransRecId", type: "Int64", fkTarget: "VendTrans.RecId", note: "One side of the settlement: a VendTrans record, invoice or payment" },
+      { name: "OffsetRecid", type: "Int64", fkTarget: "VendTrans.RecId", note: "The other side of the settlement: also a VendTrans record" },
       { name: "SettleAmountMST", type: "Real", note: "Amount settled in accounting currency for this link" },
       { name: "SettleAmountCur", type: "Real", note: "Amount settled in transaction currency" },
       { name: "TransDate", type: "Date", note: "Date on which settlement was applied" },
@@ -5342,7 +5337,7 @@ export const tableDefs: Record<string, TableDef> = {
 
   PurchLineHistory: {
     name: "PurchLineHistory",
-    description: "Versioned snapshot of a purchase order line, written alongside PurchTableHistory under purchase order change management. Keyed by PO id plus line number.",
+    description: "Older versions of a purchase order line. The unique key is InventTransId with ValidFrom and ValidTo.",
     module: "Procurement and Sourcing",
     docsUrl: "https://learn.microsoft.com/common-data-model/schema/core/operationscommon/tables/supplychain/procurementandsourcing/transaction/purchlinehistory",
     fields: [
@@ -5444,7 +5439,7 @@ export const tableDefs: Record<string, TableDef> = {
       {
         name: "CollectionLetter",
         type: "Enum",
-        note: "Collection letter state for this open item.",
+        note: "Yes or no flag. The step in the letter sequence is CollectionLetterCode",
       },
     ],
   },
@@ -5458,32 +5453,32 @@ export const tableDefs: Record<string, TableDef> = {
       {
         name: "SpecRecId",
         type: "Int64",
-        note: "Record id of the transaction being marked (invoice or payment). Polymorphic — pair with SpecTableId.",
+        note: "Record that does the marking, such as the payment journal line. Read it together with SpecTableId",
       },
       {
         name: "SpecTableId",
         type: "Int",
-        note: "Table id of the table SpecRecId points into (e.g. CustTrans, CustInvoiceTable). Required discriminator.",
+        note: "Table of the record that does the marking",
       },
       {
         name: "SpecCompany",
         type: "String",
-        note: "Legal entity of the marked transaction; the id pair is only unique within a company.",
+        note: "Company of the record that does the marking",
       },
       {
         name: "RefRecId",
         type: "Int64",
-        note: "Record id of the referencing row (journal line, settlement). Polymorphic — pair with RefTableId.",
+        note: "Open transaction that is marked for settlement (CustTransOpen or VendTransOpen). Read it together with RefTableId",
       },
       {
         name: "RefTableId",
         type: "Int",
-        note: "Table id of the table RefRecId points into. Required discriminator.",
+        note: "Table of the marked open transaction",
       },
       {
         name: "RefCompany",
         type: "String",
-        note: "Legal entity of the referencing row.",
+        note: "Company of the marked open transaction",
       },
       {
         name: "Balance01",
@@ -5515,7 +5510,7 @@ export const tableDefs: Record<string, TableDef> = {
       {
         name: "CustomerDataAreaId",
         type: "String",
-        note: "Legal entity of the customer account; a company cross-reference, not a foreign key to a customer row.",
+        note: "Company of the customer; together with CustAccount it points to CustTable",
       },
       {
         name: "SalesNumberSequence",
@@ -5566,7 +5561,7 @@ export const tableDefs: Record<string, TableDef> = {
       {
         name: "Status",
         type: "Enum",
-        note: "Note status — created, printed, canceled.",
+        note: "Created, posted or canceled. Printing is a separate field",
       },
     ],
   },
@@ -5611,14 +5606,14 @@ export const tableDefs: Record<string, TableDef> = {
       {
         name: "Status",
         type: "Enum",
-        note: "Letter status — created, printed, canceled.",
+        note: "Created, posted or canceled. Printing is a separate field",
       },
     ],
   },
 
   ReturnReasonCode: {
     name: "ReturnReasonCode",
-    description: "Reason code master for return orders. Grouped by ReturnReasonCodeGroupId so return reporting and disposition rules can be driven per reason.",
+    description: "Reason a customer returns goods. ReasonCodeGroupId groups the reasons for reporting.",
     module: "Sales",
     // No docsUrl: Microsoft Learn's Common Data Model TOC lists a ReturnReasonCode table page,
     // but the URL 404s (checked 2026-11-16). Only the adjacent ReturnReasonCodeGroup table is
@@ -5713,7 +5708,7 @@ export const tableDefs: Record<string, TableDef> = {
       {
         name: "expeditionStatus",
         type: "Enum",
-        note: "Route status: open, in process, closed, canceled.",
+        note: "Progress of picking: registered, activated, started, picked, staged, loaded, complete or canceled",
       },
       {
         name: "DlvDate",
@@ -5825,7 +5820,7 @@ export const tableDefs: Record<string, TableDef> = {
       {
         name: "PostingType",
         type: "Enum",
-        note: "Enum indicating the posting type (Ledger, Vendor, Customer, Bank, etc.)",
+        note: "What the line is for, such as customer balance, vendor balance, tax, bank or ledger journal",
       },
       {
         name: "IsCredit",
@@ -5871,7 +5866,7 @@ export const tableDefs: Record<string, TableDef> = {
       {
         name: "LedgerDimensionType",
         type: "Enum",
-        note: "Enum distinguishing the combination type (full ledger account, default dimension, etc.)",
+        note: "Kind of combination: full account, default account, budget, budget control or budget planning",
       },
       {
         name: "DataAreaForCreation",
@@ -5889,7 +5884,7 @@ export const tableDefs: Record<string, TableDef> = {
     fields: [
       { name: "RecId", type: "Int64", note: "Surrogate primary key; referenced by DimensionAttributeValueCombination.AccountStructure" },
       { name: "Name", type: "String", note: "Display name of the account structure (e.g. 'Balance sheet', 'P&L')" },
-      { name: "StructureType", type: "Enum", note: "0=AccountStructure (main account + dimensions), 1=AdvancedRule (supplemental dimensions)" },
+      { name: "StructureType", type: "Enum", note: "What the hierarchy is for: 0 = account structure, 1 = account rule (advanced rule); higher values serve other uses" },
       { name: "IsDraft", type: "Enum", note: "True while the hierarchy is a draft; active hierarchies have IsDraft = No." },
       { name: "Description", type: "String", note: "Optional description of the hierarchy" },
     ],
@@ -5905,7 +5900,7 @@ export const tableDefs: Record<string, TableDef> = {
       { name: "RecId", type: "Int64", note: "Primary key (surrogate)" },
       { name: "MainAccountId", type: "String", note: "Natural key — account number (unique within a chart of accounts)" },
       { name: "Name", type: "String", note: "Display name of the account" },
-      { name: "Type", type: "Enum", note: "Main account type: BalanceSheet, ProfitAndLoss, Total, Reporting, None" },
+      { name: "Type", type: "Enum", note: "Profit and loss, revenue, expense, balance sheet, asset, liability, equity, total or reporting" },
       { name: "LedgerChartOfAccounts", type: "Int64", fkTarget: "LedgerChartOfAccounts.RecId", note: "The chart of accounts this account belongs to" },
       { name: "ExchangeAdjustmentRateType", type: "Int64", fkTarget: "ExchangeRateType.RecId", note: "Exchange rate type used for foreign-currency revaluation" },
       { name: "FinancialReportingExchangeRateType", type: "Int64", fkTarget: "ExchangeRateType.RecId", note: "Exchange rate type used for financial-reporting currency translation" },
@@ -5927,7 +5922,7 @@ export const tableDefs: Record<string, TableDef> = {
 
   CompanyInfo: {
     name: "CompanyInfo",
-    description: "Legal entity master record — one row per company in a D365FO deployment. Holds the company name, DataAreaId (company account), primary postal address, VAT registration number, and contact details. Referenced by Ledger and all transaction tables via DataAreaId.",
+    description: "A legal entity (company). Company settings such as the VAT number are here; name and address come from DirPartyTable, which this table extends. Its DataArea field is the company id on all company data.",
     module: "Organization Administration",
     docsUrl: "https://learn.microsoft.com/en-us/common-data-model/schema/core/operationscommon/tables/finance/ledger/main/companyinfo",
     fields: [
@@ -5944,12 +5939,12 @@ export const tableDefs: Record<string, TableDef> = {
       {
         name: "Name",
         type: "String",
-        note: "Legal entity display name",
+        note: "Name of the legal entity; stored on DirPartyTable, which CompanyInfo extends",
       },
       {
         name: "NameAlias",
         type: "String",
-        note: "Short alias for the company",
+        note: "Short name; stored on DirPartyTable",
       },
       {
         name: "PartyNumber",
@@ -5987,7 +5982,7 @@ export const tableDefs: Record<string, TableDef> = {
 
   OMOperatingUnit: {
     name: "OMOperatingUnit",
-    description: "Operating unit (business unit, department, cost centre, retail channel) master. Acts as the dimension value source for organisational financial dimensions. OMOperatingUnitType enum distinguishes the unit type: BusinessUnit, Department, CostCenter, RetailChannel, Warehouse.",
+    description: "A part of the organization, such as a department, cost center, value stream or business unit. OMOperatingUnitType says which. Financial dimensions often take their values from it.",
     module: "Organization Administration",
     docsUrl: "https://learn.microsoft.com/en-us/common-data-model/schema/core/operationscommon/tables/common/gab/main/omoperatingunit",
     fields: [
@@ -6004,12 +5999,12 @@ export const tableDefs: Record<string, TableDef> = {
       {
         name: "Name",
         type: "String",
-        note: "Display name of the operating unit",
+        note: "Name of the unit; stored on DirPartyTable, which the unit extends",
       },
       {
         name: "OMOperatingUnitType",
         type: "Enum",
-        note: "Enum: 1 = BusinessUnit, 2 = Department, 3 = CostCenter, 4 = RetailChannel, 5 = Warehouse — determines which financial dimension this unit belongs to",
+        note: "Department = 1, cost center = 2, value stream = 3, business unit = 4",
       },
       {
         name: "PartyNumber",
@@ -6019,7 +6014,7 @@ export const tableDefs: Record<string, TableDef> = {
       {
         name: "NameAlias",
         type: "String",
-        note: "Short alias for the operating unit",
+        note: "Short name; stored on DirPartyTable",
       },
       {
         name: "PrimaryAddressLocation",
@@ -6038,7 +6033,7 @@ export const tableDefs: Record<string, TableDef> = {
 
   Ledger: {
     name: "Ledger",
-    description: "Legal-entity ledger configuration. Binds a legal entity to its chart of accounts, fiscal calendar, accounting/reporting currencies, and default exchange rate type. One Ledger record per legal entity.",
+    description: "The ledger of a legal entity: chart of accounts, currencies and fiscal calendar. An entity has one primary ledger; parallel ledgers are extra rows (LedgerRole).",
     module: "General Ledger",
     docsUrl: "https://learn.microsoft.com/common-data-model/schema/core/operationscommon/tables/finance/ledger/main/ledger",
     fields: [
@@ -6075,11 +6070,11 @@ export const tableDefs: Record<string, TableDef> = {
       { name: "ShortName", type: "String", note: "Abbreviated period label" },
       { name: "StartDate", type: "Date", note: "First day of the period" },
       { name: "EndDate", type: "Date", note: "Last day of the period" },
-      { name: "Type", type: "Enum", note: "Period type: 0=Operating, 1=Opening, 2=Closing (closing periods used for year-end entries)" },
+      { name: "Type", type: "Enum", note: "Opening = 0, operating = 1, closing = 2" },
       { name: "FiscalCalendar", type: "Int64", fkTarget: "FiscalCalendar.RecId", note: "Parent fiscal calendar" },
       { name: "FiscalCalendarYear", type: "Int64", fkTarget: "FiscalCalendarYear.RecId", note: "Parent fiscal year record" },
-      { name: "Month", type: "Enum", note: "Calendar month number (1–12)" },
-      { name: "Quarter", type: "Enum", note: "Calendar quarter number (1–4)" },
+      { name: "Month", type: "Enum", note: "Month as an enum that starts at 0: January is 0 in a calendar year" },
+      { name: "Quarter", type: "Enum", note: "Quarter as an enum that starts at 0: the first quarter is 0" },
     ],
   },
 
@@ -6090,9 +6085,9 @@ export const tableDefs: Record<string, TableDef> = {
     docsUrl: "https://learn.microsoft.com/common-data-model/schema/core/operationscommon/tables/finance/ledger/main/ledgerallocationrule",
     fields: [
       { name: "RecId", type: "Int64", note: "Primary key (surrogate)" },
-      { name: "RuleId", type: "String", note: "Natural key — unique allocation rule identifier" },
+      { name: "RuleId", type: "String", note: "Id of the allocation rule" },
       { name: "AllocationDescription", type: "String", note: "Description of the allocation rule." },
-      { name: "AllocationMethod", type: "Enum", note: "0=Basis, 1=Fixed percentage, 2=Fixed weight, 3=Equally" },
+      { name: "AllocationMethod", type: "Enum", note: "Basis = 1, fixed percentage = 2, fixed weight = 3, equally = 4" },
       { name: "DataSource", type: "Enum", note: "Source of amounts to allocate: 0=Ledger balance, 1=Fixed value" },
       { name: "AllocationActive", type: "Enum", note: "Whether the allocation rule is active." },
     ],
@@ -6199,7 +6194,7 @@ export const tableDefs: Record<string, TableDef> = {
       { name: "DisplayProductNumber", type: "String", note: "Human-readable product number shown in UI" },
       { name: "ProductType", type: "Enum", note: "1 = Item, 2 = Service" },
       { name: "SearchName", type: "String", note: "Alternate search/alias name; nullable" },
-      { name: "ServiceType", type: "Enum", note: "Delivered / Work center; nullable" },
+      { name: "ServiceType", type: "Enum", note: "Kind of service: not specified or warranty" },
       { name: "InstanceRelationType", type: "Int64", note: "Polymorphic type discriminator (EcoResDistinctProduct vs EcoResProductMaster); nullable" },
       { name: "PdsCWProduct", type: "Enum", note: "Catch-weight product flag; nullable" },
     ],
@@ -6275,14 +6270,14 @@ export const tableDefs: Record<string, TableDef> = {
       {
         name: "HierarchyModifier",
         type: "Enum",
-        note: "Enum controlling which module roles can use this hierarchy (Sales, Procurement, etc.)",
+        note: "Whether the hierarchy holds categories or components",
       },
     ],
   },
 
   InventItemGroup: {
     name: "InventItemGroup",
-    description: "Item group (per legal entity) that drives inventory posting profiles and tax item groups. InventTable.ItemGroupId FK is one of the most common extension join points in D365FO.",
+    description: "Item group in one company. It drives the inventory posting accounts. Items are linked to it through InventItemGroupItem; InventTable has no item group field.",
     module: "Inventory",
     docsUrl: "https://learn.microsoft.com/en-us/common-data-model/schema/core/operationscommon/tables/supplychain/inventory/group/inventitemgroup",
     fields: [
@@ -6294,7 +6289,7 @@ export const tableDefs: Record<string, TableDef> = {
       {
         name: "ItemGroupId",
         type: "String",
-        note: "Primary key — user-visible group code referenced by InventTable.ItemGroupId",
+        note: "Group code; items get it through InventItemGroupItem",
       },
       {
         name: "Name",
@@ -6323,7 +6318,7 @@ export const tableDefs: Record<string, TableDef> = {
 
   InventItemGroupItem: {
     name: "InventItemGroupItem",
-    description: "Item-to-item-group assignment, one row per item per legal entity. This is the table that actually carries ItemGroupId in current D365FO — InventTable.ItemGroupId is the legacy column. AOT declares FKs to both InventItemGroup and InventTable, qualified by company.",
+    description: "Assigns an item group to an item, one row per item and company. It has declared links to InventItemGroup and InventTable.",
     module: "Inventory Management – group assignment (per legal entity)",
     docsUrl: "https://learn.microsoft.com/en-us/common-data-model/schema/core/operationscommon/tables/supplychain/inventory/main/inventitemgroupitem",
     fields: [
@@ -6337,17 +6332,17 @@ export const tableDefs: Record<string, TableDef> = {
 
   InventTableModule: {
     name: "InventTableModule",
-    description: "Stores module-specific settings for a released product (InventTable) per module type: Purchase (1), Sales (2), and Inventory (3). Each released product has up to three rows—one per module. Controls default unit, pricing, and discount rules.",
+    description: "Default unit, price and discount settings of a released product, one row each for inventory (0), purchase (1) and sales (2).",
     module: "Product Information Management / Inventory Management – per legal entity",
     docsUrl: "https://learn.microsoft.com/en-us/common-data-model/schema/core/operationscommon/tables/supplychain/productinformationmanagement/main/inventtablemodule",
     fields: [
       { name: "RecId", type: "Int64", note: "Surrogate PK" },
       { name: "ItemId", type: "String", note: "FK → InventTable.ItemId; released product in this legal entity" },
-      { name: "ModuleType", type: "Enum", note: "1 = Purchase, 2 = Sales, 3 = Inventory" },
+      { name: "ModuleType", type: "Enum", note: "0 = inventory, 1 = purchase, 2 = sales" },
       { name: "UnitId", type: "String", note: "Default unit of measure for the module; FK → UnitOfMeasure" },
       { name: "PriceUnit", type: "Real", note: "Quantity basis for the module price (e.g. price per 100 units)" },
       { name: "Price", type: "Real", note: "Module list/cost price per PriceUnit" },
-      { name: "LineDisc", type: "String", note: "Default line discount %" },
+      { name: "LineDisc", type: "String", note: "Line discount group of the item, not a percentage" },
       { name: "DataAreaId", type: "String", note: "Legal-entity partition; FK → CompanyInfo" },
     ],
   },
@@ -6361,11 +6356,11 @@ export const tableDefs: Record<string, TableDef> = {
       { name: "RecId", type: "Int64", note: "Surrogate PK" },
       { name: "ModelGroupId", type: "String", note: "User-defined group code (e.g. 'FIFO', 'STD')" },
       { name: "Name", type: "String", note: "Descriptive name" },
-      { name: "InventModel", type: "Enum", note: "Costing method: FIFO=1, LIFO=2, WeightedAvg=3, MovingAvg=4, StdCost=5, LIFO date=6, WeightedAvg date=7" },
+      { name: "InventModel", type: "Enum", note: "Costing method: FIFO 0, LIFO 1, LIFO date 2, weighted average 3, weighted average date 4, standard cost 5, moving average 6" },
       { name: "PostOnhandPhysical", type: "Enum", note: "Post physical on-hand updates to the ledger." },
       { name: "PostOnhandFinancial", type: "Enum", note: "Post financial (invoice) updates to the ledger." },
       { name: "NegativePhysical", type: "Enum", note: "Allow negative physical inventory for items in this group." },
-      { name: "StandardCost", type: "Enum", note: "Use standard cost as the costing method for items in this group." },
+      { name: "StandardCost", type: "Enum", note: "Yes or no: receipts keep a fixed price. The costing method is InventModel" },
     ],
   },
 
@@ -6443,13 +6438,13 @@ export const tableDefs: Record<string, TableDef> = {
       { name: "InventLocationIdTo", type: "String", note: "To warehouse; FK → InventLocation" },
       { name: "ShipDate", type: "Date", note: "Planned shipment date" },
       { name: "ReceiveDate", type: "Date", note: "Planned receipt date" },
-      { name: "TransferStatus", type: "Enum", note: "Created=0, Shipped=1, Received=2, None=3" },
+      { name: "TransferStatus", type: "Enum", note: "Created = 0, shipped = 1, received = 2" },
     ],
   },
 
   InventTransferLine: {
     name: "InventTransferLine",
-    description: "Transfer order line for a specific item and dimension combination within a transfer order. Tracks ship and receive quantities separately. InventDimId captures the 'from' dimensions; InventDimIdTo captures 'to' dimensions (relevant when tracking dimensions differ between sites).",
+    description: "One item on a transfer order, with separate quantities for shipping and receiving. InventDimId holds the dimensions the goods leave from.",
     module: "Inventory Management – worksheet line (per legal entity)",
     docsUrl: "https://learn.microsoft.com/en-us/common-data-model/schema/core/operationscommon/tables/supplychain/inventory/worksheetline/inventtransferline",
     fields: [
@@ -6472,7 +6467,7 @@ export const tableDefs: Record<string, TableDef> = {
     fields: [
       { name: "RecId", type: "Int64", note: "Surrogate PK" },
       { name: "JournalId", type: "String", note: "Journal number; natural key" },
-      { name: "JournalType", type: "Enum", note: "1=Movement, 2=Counting, 3=P&L, 4=Adjustment, 5=Transfer, 6=BOM" },
+      { name: "JournalType", type: "Enum", note: "Movement 0, profit and loss 1, transfer 2, BOM 3, counting 4, project 5, tag counting 6" },
       { name: "JournalNameId", type: "String", note: "FK → InventJournalName; determines GL setup" },
       { name: "Posted", type: "Enum", note: "1 = Journal has been posted" },
       { name: "Description", type: "String", note: "Free-text description; nullable" },
@@ -6501,13 +6496,13 @@ export const tableDefs: Record<string, TableDef> = {
 
   InventSettlement: {
     name: "InventSettlement",
-    description: "Inventory cost settlement record created by the inventory close process. Each row links a financially posted receipt transaction (TransRecId) to a financially posted issue transaction (SettleTransId), recording the quantity settled and the cost adjustment amount. Cancelled settlements carry a NoYes Cancelled flag; the table's only self-reference is SettleTransId → SettleTransId, declared with RelationshipType Link. The settlement's own inventory transaction links to InventTransOrigin via InventTransId (a different column from SettleTransId, whose EDT is InventSettleTransId).",
+    description: "One cost adjustment on one inventory transaction, written by inventory close, recalculation or posting. SettleType says whether the row is for a receipt or an issue. Rows with the same SettleTransId were settled together; it is a number, not a link to a transaction.",
     module: "Cost Management / Inventory Management – transaction line (per legal entity)",
     docsUrl: "https://learn.microsoft.com/en-us/common-data-model/schema/core/operationscommon/tables/supplychain/inventory/transactionline/inventsettlement",
     fields: [
       { name: "RecId", type: "Int64", note: "Surrogate PK" },
       { name: "Voucher", type: "String", note: "GL voucher from the inventory close adjustment posting" },
-      { name: "TransRecId", type: "Int64", note: "FK → InventTrans.RecId (receipt side)" },
+      { name: "TransRecId", type: "Int64", note: "The inventory transaction this row adjusts, receipt or issue (see SettleType)" },
       { name: "Cancelled", type: "Enum", note: "Indicates the settlement record was cancelled." },
     ],
   },
@@ -6548,17 +6543,17 @@ export const tableDefs: Record<string, TableDef> = {
 
   DirPerson: {
     name: "DirPerson",
-    description: "Person record in the Global Address Book (GAB). Shared across all D365FO modules. Stores display name, language, name alias, initials and subtype discriminator. All HR worker personal data (name, contact info, address) ultimately traces back here.",
+    description: "A person in the global address book. Personal fields such as initials are here; name and language are stored on DirPartyTable, which this table extends.",
     module: "Global Address Book (Common)",
     docsUrl: "https://learn.microsoft.com/common-data-model/schema/core/operationscommon/tables/common/gab/main/dirperson",
     fields: [
       { name: "RecId", type: "Int64", note: "PK; surrogate key referenced by HcmWorker.Person" },
-      { name: "Name", type: "String", note: "Full display name of the person" },
-      { name: "NameAlias", type: "String", note: "Nickname or alias; nullable" },
+      { name: "Name", type: "String", note: "Display name; stored on DirPartyTable, which DirPerson extends" },
+      { name: "NameAlias", type: "String", note: "Short name; stored on DirPartyTable" },
       { name: "Initials", type: "String", note: "Initials of the person; nullable" },
-      { name: "LanguageId", type: "String", note: "Preferred language code; nullable" },
+      { name: "LanguageId", type: "String", note: "Preferred language; stored on DirPartyTable" },
       { name: "NameSequence", type: "Int64", fkTarget: "DirNameSequence.RecId", note: "Points to the rule that orders the name parts (First Last vs Last, First)" },
-      { name: "InstanceRelationType", type: "Int64", note: "Subtype discriminator linking to employee, contact, vendor, etc." },
+      { name: "InstanceRelationType", type: "Int64", note: "Tells which kind of party the record is; stored on DirPartyTable" },
     ],
   },
 
