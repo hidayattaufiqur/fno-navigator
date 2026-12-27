@@ -75,8 +75,8 @@
   $: isFindPage = $page.url.pathname.startsWith('/find')
 
   $: query = search.trim().toLowerCase()
-  $: stageHits = query.length > 1 ? findStages(query) : []
-  $: tableHits = query.length > 1 ? findTables(query) : []
+  $: stageHits = query ? findStages(query) : []
+  $: tableHits = query ? findTables(query) : []
   $: firstHit = !query
     ? null
     : filteredFlows.length
@@ -88,12 +88,12 @@
           : null
 
   $: filteredFlows =
-    search.trim().length < 1
+    !query
       ? flows
       : flows.filter(
           (f) =>
-            f.title.toLowerCase().includes(search.toLowerCase()) ||
-            f.module.toLowerCase().includes(search.toLowerCase())
+            f.title.toLowerCase().includes(query) ||
+            f.module.toLowerCase().includes(query)
         )
 
   // Group filtered flows by module, preserving order of first appearance
@@ -245,6 +245,7 @@
   .theme-toggle-mobile { display: none; }
 
   .search-more { padding: 4px 8px; }
+  .flow-list-text span { overflow-wrap: anywhere; }
 
   .nav-link-count {
     margin-left: auto;
