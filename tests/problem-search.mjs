@@ -38,8 +38,18 @@ const FIRST = {
   'why is my invoice posted to another customer': 'otc/so',
   'serial number not reserved': 'otc/pickpack',
   'no benefits menu': 'hr/benefits',
+  'payment leaves an open balance': 'otc/payment',
+  'invoice remains open after payment': 'otc/payment',
+  'please help payment not posted': 'otc/payment',
+  'how do I fix negative stock': 'inv/onhand',
+  'we need to know why purchase order cannot be confirmed': 'p2p/confirm',
+  'can you tell me why vendor invoice posting fails': 'p2p/vendor-invoice',
+  'project timesheet hours not showing': 'proj/proj-exec',
+  'packing slip not updating inventory': 'otc/pickpack',
+  'service order invoice fails sign off': 'service/service-bill',
 }
 const IN_TOP_THREE = {
+  'batch number not reserved on sales order': 'otc/pickpack',
   'no service orders created': 'service/agreement',
   'period not open': 'rtr/journals',
   'wrong tax on invoice': 'otc/invoice',
@@ -50,7 +60,8 @@ const IN_TOP_THREE = {
   'counting journal cannot be posted': 'inv/count',
   'vendor payment proposal not posted': 'p2p/vendor-payment',
 }
-const NOT_COVERED = ['', 'the', 'not', 'error', 'xyzzy', 'depreciation run creates no journal', 'depreciation proposal creates nothing', 'customer refund']
+const NOT_COVERED = ['', 'the', 'not', 'error', 'xyzzy', 'depreciation run creates no journal', 'depreciation proposal creates nothing', 'customer refund',
+  'customer master missing', 'vendor master missing', 'budget reservation missing', 'vendor balance wrong', 'number sequence missing']
 
 const failures = []
 const expect = (questions, places) => {

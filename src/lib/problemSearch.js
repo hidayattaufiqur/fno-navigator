@@ -5,7 +5,7 @@
  */
 
 /** Share of the typed words, by weight, that has to match. A word no pitfall uses is probably the real topic. */
-const SHARE_ALL_KNOWN = 0.45
+const SHARE_ALL_KNOWN = 0.4
 const SHARE_WITH_UNKNOWN = 0.62
 const TITLE_WEIGHT = 0.8
 
@@ -13,7 +13,8 @@ const FILLER = new Set(
   ('a an the my our your i we you it its is are was were be been am do does did has have had will would should could can may ' +
    'to of on in at for from with by and or but if then than this that these those there here as into out up when after before ' +
    'why how what where which who get gets got getting still yet just even no not never none without cannot cant dont doesnt ' +
-   'didnt isnt wont arent because due since again any all some every only also too very via done t s number numbers').split(' ')
+   'didnt isnt wont arent because due since again any all some every only also too very via done t s ' +
+   'me us he she they them about please fix solve need needs want see seeing show shows showing shown tell know one remain remains keep keeps says said').split(' ')
 )
 
 /** Says that something is wrong, not what: ranks a hit, never excludes one. */
@@ -39,7 +40,7 @@ const SYNONYMS = [
   'timesheet hours',
   'overdue late delinquent dunning',
   'component material',
-  'create generate',
+  'create generate calculate',
   'ledger gl',
   'reserve reservation',
   'visit appointment',
@@ -61,7 +62,10 @@ const PHRASES = [
   [/\bfx\b/g, 'currency'],
 ]
 
-const words = (text) => text.toLowerCase().replace(/['’]/g, '').match(/[\p{L}\p{N}]+(?:-[\p{L}\p{N}]+)*/gu) ?? []
+/** "Leaves the journal open" is not about leave. */
+const VERB_LEAVE = /\bleav(?:es|ing)\b/g
+
+const words = (text) => text.toLowerCase().replace(/['’]/g, '').replace(VERB_LEAVE, ' ').match(/[\p{L}\p{N}]+(?:-[\p{L}\p{N}]+)*/gu) ?? []
 
 function stem(word) {
   if (word === 'balanced' || word === 'unbalanced') return word
@@ -122,14 +126,18 @@ export function problemSearch(pitfalls) {
       let matched = 0
       let score = 0
       let inText = false
+      let count = 0
       for (const { matches, weight } of terms) {
         const own = matches(entry.own)
         const around = matches(entry.around)
-        if (own || around) matched += weight
+        if (own || around) {
+          matched += weight
+          count++
+        }
         if (own) inText = true
         score += weight * (own ? 1 : 0) + weight * (around ? (own ? 0.3 : TITLE_WEIGHT) : 0)
       }
-      if (!inText || matched < total * share) continue
+      if (!inText || count < Math.min(terms.length, 2) || matched < total * share) continue
       hits.push({ entry, score: score + extras.filter((matches) => matches(entry.own)).length })
     }
     return hits.sort((a, b) => b.score - a.score).map(({ entry }) => ({ text: entry.text, item: entry.item }))
