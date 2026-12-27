@@ -2094,7 +2094,7 @@ export const flows: Flow[] = [
             url: 'https://learn.microsoft.com/dynamics365/finance/general-ledger/ledger-subledger'
           }
         ],
-        pitfalls: ['Journal is unbalanced or has an invalid account/dimension combination', 'Posting date falls in a period that is not open', 'Required journal approval is incomplete',
+        pitfalls: ['Journal is unbalanced or has an invalid account/dimension combination', 'Posting date falls in a period that is not open: it is on hold or closed', 'Required journal approval is incomplete',
           'Entering the journal writes LedgerJournalTable and LedgerJournalTrans; the general ledger tables get rows only at posting',
         ],
         prerequisites: ['Ledger and chart of accounts configured', 'Journal names', 'Posting period open for the posting date'],
@@ -2161,7 +2161,7 @@ export const flows: Flow[] = [
             url: 'https://learn.microsoft.com/dynamics365/finance/cash-bank-management/reconcile-bank-account'
           }
         ],
-        pitfalls: ['Pending-cancellation transactions block reconciliation', 'Unmatched transactions or statement-only entries leave a nonzero unreconciled balance', 'Reconciliation is cancelled or reversed out of chronological order',
+        pitfalls: ['Pending-cancellation transactions block reconciliation', 'Unmatched transactions or statement-only entries keep the unreconciled balance from reaching zero', 'Reconciliation is cancelled or reversed out of chronological order',
           'Two features share the name: the older account reconciliation, and advanced bank reconciliation with imported statements (BankStmtISO* and BankReconciliation* tables)',
           'Matching alone posts nothing. Statement lines without a bank transaction, such as fees, get a new BankAccountTrans row and ledger entries, without a ledger journal. If the bank account clears bridged transactions automatically, reconciling also creates and posts a ledger journal for them',
         ],

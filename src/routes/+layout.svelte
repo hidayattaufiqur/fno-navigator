@@ -38,7 +38,7 @@
 
   const findProblems = problemSearch(
     allStages.flatMap(({ flow, stage }) =>
-      stage.pitfalls.map((text) => ({ text, context: `${stage.title} ${flow.title}`, item: { flow, stage } }))
+      stage.pitfalls.map((text) => ({ text, title: stage.title, item: { flow, stage } }))
     )
   )
 

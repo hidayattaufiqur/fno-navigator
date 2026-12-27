@@ -1,18 +1,23 @@
 /**
- * Finds stage pitfalls from a problem typed in plain words.
- * Words match the pitfall or its stage in any order, as themselves, as another
- * form of the word, or as a synonym. With three or more words, one may miss.
+ * Finds stage pitfalls from a problem typed in plain words. Words match in any
+ * order, as another form of the word or as a synonym. A rare word counts for
+ * more than a common one, and most of what was typed has to match.
  */
 
+/** Share of the typed words, by weight, that has to match. A word no pitfall uses is probably the real topic. */
+const SHARE_ALL_KNOWN = 0.45
+const SHARE_WITH_UNKNOWN = 0.62
+const TITLE_WEIGHT = 0.8
+
 const FILLER = new Set(
-  ('a an the my our your i we you it its is are was were be been am do does did has have had will would should could can ' +
-   'to of on in at for from with by and or but if then this that these those there here as into out up when after before ' +
-   'why how what where which who get gets got getting still yet just even no not never none without cannot number numbers cant dont doesnt ' +
-   'didnt isnt wont arent t s').split(' ')
+  ('a an the my our your i we you it its is are was were be been am do does did has have had will would should could can may ' +
+   'to of on in at for from with by and or but if then than this that these those there here as into out up when after before ' +
+   'why how what where which who get gets got getting still yet just even no not never none without cannot cant dont doesnt ' +
+   'didnt isnt wont arent because due since again any all some every only also too very via done t s number numbers').split(' ')
 )
 
 /** Says that something is wrong, not what: ranks a hit, never excludes one. */
-const COMPLAINT = new Set('error errors fail fails failed failing failure problem problems issue issues help wrong incorrect stuck happen happens happening nothing missing lost disappeared gone empty'.split(' '))
+const COMPLAINT = 'error fail failure problem issue help wrong incorrect stuck happen nothing missing lost disappeared gone empty zero'
 
 const SYNONYMS = [
   'stock inventory onhand on-hand',
@@ -20,84 +25,112 @@ const SYNONYMS = [
   'customer client',
   'employee worker staff',
   'leave vacation absence holiday pto',
-  'pick picking picked',
-  'block blocked blocks stop stops stopped hold refused prevent',
-  'invoice invoices bill bills billing',
-  'payment payments pay paid',
-  'settle settled settlement settling',
-  'receipt receive received receiving grn',
+  'block stop hold refuse prevent',
+  'invoice bill',
+  'payment pay paid',
+  'receipt receive grn',
   'tax vat gst',
-  'cancel canceled cancelled cancellation reverse reversed reversal undo',
-  'approve approved approval workflow',
-  'rate rates exchange-rate currency',
-  'duplicate double twice',
-  'terminate termination terminated fire resign offboarding',
-  'timesheet timesheets hours',
-  'overdue late dunning delinquent',
-  'bom components component materials',
-  'create creates created creating generate generated',
-  'close closing closed',
-  'post posting posted posts',
+  'cancel reverse reversal undo',
+  'approve approval',
+  'rate currency',
+  'duplicate double twice two again several',
+  'entry row record',
+  'terminate fire resign offboard',
+  'timesheet hours',
+  'overdue late delinquent dunning',
+  'component material',
+  'create generate',
   'ledger gl',
-  'reserve reserved reservation reservations reserving',
-  'visit visits appointment',
-  'quote quotes quotation quotations',
-  'balance balances accrual accruals',
+  'reserve reservation',
+  'visit appointment',
+  'quote quotation',
+  'balance accrual',
   'balanced unbalanced',
-  'price prices pricing',
+  'price pricing',
   'another other different',
-].map((line) => line.split(' '))
+  'ship deliver delivery',
+]
 
-const SHORTHAND = {
-  po: ['purchase', 'order'],
-  so: ['sales', 'order'],
-  pr: ['requisition'],
-  ar: ['customer'],
-  ap: ['vendor'],
-  fx: ['currency'],
-}
+const PHRASES = [
+  [/\bmonth[ -]end\b/g, 'period'],
+  [/\bpo\b/g, 'purchase order'],
+  [/\bso\b/g, 'sales order'],
+  [/\bpr\b/g, 'requisition'],
+  [/\bar\b/g, 'customer'],
+  [/\bap\b/g, 'vendor'],
+  [/\bfx\b/g, 'currency'],
+]
 
 const words = (text) => text.toLowerCase().replace(/['’]/g, '').match(/[\p{L}\p{N}]+(?:-[\p{L}\p{N}]+)*/gu) ?? []
-const wordsAndParts = (text) => words(text).flatMap((word) => (word.includes('-') ? [word, ...word.split('-')] : [word]))
 
 function stem(word) {
-  if (word.length < 5) return word
-  return word.replace(/(ations?|ments?|ings?|ed|es|s|e)$/, '')
+  if (word === 'balanced' || word === 'unbalanced') return word
+  const cut = (pattern, keep) => (word.replace(pattern, '').length >= keep ? word.replace(pattern, '') : word)
+  let root = cut(/(ch|sh|ss|x)es$/, 3) !== word ? word.slice(0, -2) : word.endsWith('ss') ? word : cut(/s$/, 3)
+  for (const suffix of [/ation$/, /ment$/, /ing$/, /led$/, /ed$/]) {
+    const shorter = root.replace(suffix, suffix.source === 'led$' ? 'l' : '')
+    if (shorter !== root && shorter.length >= 4) {
+      root = shorter
+      break
+    }
+  }
+  return root.length > 3 ? root.replace(/e$/, '') : root
 }
 
-const formsOf = new Map()
-for (const group of SYNONYMS) for (const word of group) formsOf.set(word, group)
+const stems = (text) => words(text).flatMap((word) => (word.includes('-') ? [word, ...word.split('-')] : [word])).map(stem)
 
-function matcher(word) {
-  const forms = new Set([word, ...(formsOf.get(word) ?? [])])
-  const stems = [...forms].map(stem)
-  return (tokens) => tokens.some((token) => stems.some((s) => (s.length < 3 ? token === s : token.startsWith(s))))
+const groupOf = new Map()
+for (const line of SYNONYMS) {
+  const group = line.split(' ').map(stem)
+  for (const root of group) groupOf.set(root, group)
+}
+const complaints = new Set(COMPLAINT.split(' ').map(stem))
+
+function matcher(root) {
+  const group = groupOf.get(root) ?? [root]
+  return (tokens) => tokens.some((token) => group.some((form) => token === form || (form.length > 4 && token.startsWith(form))))
 }
 
 /**
  * @template S
- * @param {{ text: string; context: string; item: S }[]} pitfalls
+ * @param {{ text: string; title: string; item: S }[]} pitfalls
  * @returns {(query: string) => { text: string; item: S }[]}
  */
 export function problemSearch(pitfalls) {
-  const entries = pitfalls.map((p) => ({ ...p, own: wordsAndParts(p.text), around: wordsAndParts(p.context) }))
+  const entries = pitfalls.map((pitfall) => ({ ...pitfall, own: stems(pitfall.text), around: stems(pitfall.title) }))
+
+  function weigh(root) {
+    const matches = matcher(root)
+    const found = entries.filter((entry) => matches(entry.own) || matches(entry.around)).length
+    return { matches, known: found > 0, weight: Math.log((entries.length + 1) / (found + 0.5)) }
+  }
 
   return function find(query) {
-    const typed = words(query).flatMap((word) => SHORTHAND[word] ?? [word]).filter((word) => !FILLER.has(word))
-    const subject = typed.filter((word) => !COMPLAINT.has(word))
-    if (!subject.some((word) => word.length > 2)) return []
-    const needed = subject.map(matcher)
-    const extra = typed.filter((word) => COMPLAINT.has(word)).map(matcher)
+    const expanded = PHRASES.reduce((text, [pattern, full]) => text.replace(pattern, full), query.toLowerCase())
+    const typed = [...new Set(words(expanded).filter((word) => !FILLER.has(word)).map(stem))]
+    const subjects = new Map(typed.filter((root) => !complaints.has(root)).map((root) => [(groupOf.get(root) ?? [root])[0], root]))
+    if (![...subjects.values()].some((root) => root.length > 2)) return []
 
-    const mayMiss = needed.length > 2 ? 1 : 0
+    const terms = [...subjects.values()].map(weigh)
+    const extras = typed.filter((root) => complaints.has(root)).map(matcher)
+    const total = terms.reduce((sum, term) => sum + term.weight, 0)
+
+    const share = terms.every((term) => term.known) ? SHARE_ALL_KNOWN : SHARE_WITH_UNKNOWN
 
     const hits = []
     for (const entry of entries) {
-      const inText = needed.filter((matches) => matches(entry.own)).length
-      const onlyAround = needed.filter((matches) => !matches(entry.own) && matches(entry.around)).length
-      if (!inText || inText + onlyAround < needed.length - mayMiss) continue
-      const complaint = extra.filter((matches) => matches(entry.own)).length
-      hits.push({ entry, score: inText + onlyAround * 0.6 + complaint * 0.1 })
+      let matched = 0
+      let score = 0
+      let inText = false
+      for (const { matches, weight } of terms) {
+        const own = matches(entry.own)
+        const around = matches(entry.around)
+        if (own || around) matched += weight
+        if (own) inText = true
+        score += weight * (own ? 1 : 0) + weight * (around ? (own ? 0.3 : TITLE_WEIGHT) : 0)
+      }
+      if (!inText || matched < total * share) continue
+      hits.push({ entry, score: score + extras.filter((matches) => matches(entry.own)).length })
     }
     return hits.sort((a, b) => b.score - a.score).map(({ entry }) => ({ text: entry.text, item: entry.item }))
   }
