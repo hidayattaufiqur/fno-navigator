@@ -24,6 +24,19 @@ for (const { flow, stage } of stages) {
   }
 }
 
+for (const { flow, stage } of stages) {
+  for (const path of stage.menuPaths) {
+    const parts = path.split(' > ')
+    const isObjectName = /^[A-Za-z]+[a-z][A-Z]\w*$|_/.test(parts.at(-1))
+    if (parts.length < 3 && parts[0] !== 'Consolidations') {
+      fail(`${flow.id}/${stage.id}: menu path '${path}' stops at a folder — end it at the page a user opens`)
+    }
+    if (isObjectName || /[;()]/.test(path)) {
+      fail(`${flow.id}/${stage.id}: menu path '${path}' is not what the menu shows — one path per entry, screen labels only`)
+    }
+  }
+}
+
 const fieldTypes = new Set(['String', 'Int', 'Int64', 'Real', 'Enum', 'Date', 'Time', 'UtcDateTime', 'Guid', 'Container'])
 for (const def of defs) {
   for (const field of def.fields) {
