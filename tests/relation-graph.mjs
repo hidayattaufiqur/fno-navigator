@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { joinEdges } from '../src/lib/graph/joinEdges.js'
+import { joinEdges, schemaOnlyJoins } from '../src/lib/graph/joinEdges.js'
 import { orbitCost, orbitOrder, orbitPoints } from '../src/lib/graph/orbitOrder.js'
 
 const schema = (from, fromField, to, toField) => ({ from, to, fields: [`${from}.${fromField} → ${to}.${toField}`], source: 'schema' })
@@ -26,6 +26,18 @@ const none = () => false
   assert.equal(edges.length, 1, 'a documented relation absorbs the schema edges of the same pair')
   assert.deepEqual(edges[0].fields, ['SalesLine.SalesId → SalesTable.SalesId', 'SalesLine.InventRefId = SalesTable.SalesId'], 'extra schema fields must stay on the documented edge')
   assert.deepEqual([edges[0].from, edges[0].directed], ['SalesLine', true])
+}
+{
+  const documented = [{ from: 'SalesLine', to: 'SalesTable', fields: ['SalesLine.SalesId → SalesTable.SalesId'] }]
+  const schemaEdges = [
+    ...mirrored('SalesTable', 'SalesId', 'SalesLine', 'SalesId'),
+    ...mirrored('SalesTable', 'SalesId', 'SalesLine', 'InventRefId'),
+    ...mirrored('CustTable', 'AccountNum', 'SalesTable', 'CustAccount').map((edge) => ({ ...edge, badge: 'only for customers' })),
+  ]
+  const rows = schemaOnlyJoins(schemaEdges, documented, (t, f, target) => t === 'SalesTable' && f === 'CustAccount' && target === 'CustTable')
+  assert.deepEqual(rows.map((row) => row.fields), [['SalesTable.SalesId = SalesLine.InventRefId'], ['SalesTable.CustAccount → CustTable.AccountNum']], 'a list shows every schema join once and skips the documented one (schemaOnlyJoins)')
+  assert.equal(rows[1].badge, 'only for customers', 'a condition on a join must stay with it')
+  assert.deepEqual(schemaOnlyJoins(mirrored('SalesTable', 'SalesId', 'SalesLine', 'SalesId'), documented, none), [], 'nothing is left when all joins are documented')
 }
 {
   const names = ['A', 'B', 'C', 'D', 'E', 'F']
