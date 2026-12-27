@@ -54,7 +54,7 @@ Create Quote
 
 ### Table reference
 
-229 documented tables (`tableDefs`), with 2,026 field entries that carry plain-English notes, 408 explicit foreign-key references and 154 Microsoft Learn doc links. Each table also gets the 64 Common and xRecord inherited methods, with signatures and descriptions, grouped into CRUD, validation, init, events, data access, utility and static.
+234 documented tables (`tableDefs`), with 2,060 field entries that carry plain-English notes, 417 explicit foreign-key references and 154 Microsoft Learn doc links. Each table also gets the 64 Common and xRecord inherited methods, with signatures and descriptions, grouped into CRUD, validation, init, events, data access, utility and static.
 
 Every table page has tabs for key fields, table methods, relations, schema foreign keys and the graph.
 
@@ -68,7 +68,7 @@ One measured run: SalesTable to CustTable returns 50+ paths, the shortest being 
 
 - The foreign-key graph is only as complete as the public dataset it is generated from. A table missing from it can be reported from inside the app through the "report a missing table" link, which opens an issue. Gaps get closed by patching the public dataset upstream, never by adding licensed D365FO standard-source material to this repository.
 - Ranked paths are a heuristic ordering of real foreign-key hops. A high rank does not assert that the path is the intended business route through the system.
-- 229 tables are documented against a dataset of 5,587. Which tables made the cut was a manual decision, so treat the reference as a hand-picked subset rather than a map of the whole product.
+- 234 tables are documented against a dataset of 5,587. Which tables made the cut was a manual decision, so treat the reference as a hand-picked subset rather than a map of the whole product.
 - There is no offline mode yet, and the content is English only. This project is not affiliated with or endorsed by Microsoft. D365FO as a product is licensed by Microsoft; this repository ships only MIT-licensed derived data.
 
 ## Quick start
