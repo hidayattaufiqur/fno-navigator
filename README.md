@@ -37,7 +37,7 @@ Three routes, one per question:
 
 8 end-to-end flows across 8 modules: Order to Cash (`otc`, Sales), Procure to Pay (`p2p`, Procurement), Plan to Produce (`ptp`, Production), Inventory & Costing (`inv`, Inventory), Project to Profit (`proj`, Project), Record to Report (`rtr`, Finance), Hire to Retire (`hr`, HR) and Service Lifecycle (`service`, Service).
 
-38 documented stages. Each stage carries its roles, menu paths, Microsoft Learn doc links, prerequisites, pitfalls and involved tables. 34 of 38 also carry table-to-table relations, and 12 carry approval steps.
+53 documented stages. Each stage carries its roles, menu paths, Microsoft Learn doc links, prerequisites, pitfalls and involved tables. 43 of 53 also carry table-to-table relations, 10 carry approval steps and 15 carry a posting impact: which tables the step writes, and which it does not.
 
 What one stage looks like, excerpted from the first Order to Cash stage:
 
@@ -54,7 +54,7 @@ Create Quote
 
 ### Table reference
 
-180 documented tables (`tableDefs`), with 1,449 field entries that carry plain-English notes, 294 explicit foreign-key references and 178 Microsoft Learn doc links. Each table also gets the 64 Common and xRecord inherited methods, with signatures and descriptions, grouped into CRUD, validation, init, events, data access, utility and static.
+194 documented tables (`tableDefs`), with 1,728 field entries that carry plain-English notes, 302 explicit foreign-key references and 154 Microsoft Learn doc links. Each table also gets the 64 Common and xRecord inherited methods, with signatures and descriptions, grouped into CRUD, validation, init, events, data access, utility and static.
 
 Every table page has tabs for key fields, table methods, relations, schema foreign keys and the graph.
 
@@ -68,7 +68,7 @@ One measured run: SalesTable to CustTable returns 50+ paths, the shortest being 
 
 - The foreign-key graph is only as complete as the public dataset it is generated from. A table missing from it can be reported from inside the app through the "report a missing table" link, which opens an issue. Gaps get closed by patching the public dataset upstream, never by adding licensed D365FO standard-source material to this repository.
 - Ranked paths are a heuristic ordering of real foreign-key hops. A high rank does not assert that the path is the intended business route through the system.
-- 180 tables are documented against a dataset of 5,587. Which tables made the cut was a manual decision, so treat the reference as a hand-picked subset rather than a map of the whole product.
+- 194 tables are documented against a dataset of 5,587. Which tables made the cut was a manual decision, so treat the reference as a hand-picked subset rather than a map of the whole product.
 - There is no offline mode yet, and the content is English only. This project is not affiliated with or endorsed by Microsoft. D365FO as a product is licensed by Microsoft; this repository ships only MIT-licensed derived data.
 
 ## Quick start
@@ -88,8 +88,8 @@ npm run verify:map     # dataset fingerprint + counts + source sha read-back
 Two CI checks catch "you edited one half of a hand-mirrored pair": `check-legend-copy` (`src/lib/findLegendCopy.js` vs `find-legend-copy.md`) and `verify:map` (`fk-map.json` vs `map-manifest.json`). Both are fast and offline, so they run before the push instead of after it:
 
 ```sh
-ln -sf ../../scripts/pre-push.sh .git/hooks/pre-push   # once per clone
-FNO_SKIP_PREPUSH=1 git push                            # deliberate bypass
+npm ci                        # also wires the hook (core.hooksPath = scripts/hooks)
+FNO_SKIP_PREPUSH=1 git push   # deliberate bypass
 ```
 
 Every red CI run in this repo's history came from one of those two pairs drifting within a single commit; the hook exists so that failure is a local message instead of a red badge.

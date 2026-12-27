@@ -109,7 +109,8 @@ export const flows: Flow[] = [
         pitfalls: [
           'A zero credit limit blocks only when CustTable.MandatoryCreditLimit = Yes — an unset limit is not a zero-limit block',
           'Price/discount agreement not active for the quote date — wrong price pulled',
-          'Expiry date not set — quote stays open indefinitely',, 'A quotation line with a negative quantity does create an InventTrans row, but at status QuotationIssue / QuotationReceipt \u2014 it is not a reservation (no ReservPhysical/ReservOrdered).'],
+          'Expiry date not set — quote stays open indefinitely',
+          'A quotation line with a negative quantity does create an InventTrans row, but at status QuotationIssue / QuotationReceipt \u2014 it is not a reservation (no ReservPhysical/ReservOrdered).'],
         prerequisites: ['Customer account (CustTable)', 'Price/discount agreement (optional)'],
         tables: ['SalesQuotationTable', 'SalesQuotationLine', 'CustTable', 'PriceDiscTable', 'PriceDiscAdmTrans'],
         impact: {
@@ -272,7 +273,8 @@ export const flows: Flow[] = [
         pitfalls: [
           'Reservation hierarchy blocks batch/serial from being auto-reserved',
           'Wave template or work template not configured for the warehouse',
-          'Location directive not covering the item type or zone',, 'Packing slip updates the existing InventTrans row (OnOrder \u2192 Deducted) rather than inserting another, unless a partial delivery splits it.'],
+          'Location directive not covering the item type or zone',
+          'Packing slip updates the existing InventTrans row (OnOrder \u2192 Deducted) rather than inserting another, unless a partial delivery splits it.'],
         prerequisites: ['Location directives', 'Work templates', 'Wave templates'],
         tables: ['WHSWorkTable', 'WHSWorkLine', 'WHSShipmentTable', 'WHSLoadTable', 'InventTrans', 'InventTransOrigin', 'WMSPickingRoute', 'CustPackingSlipJour', 'CustPackingSlipTrans', 'CustPackingSlipVersion', 'InventTransPosting'],
         impact: {
@@ -3227,104 +3229,6 @@ export const tableDefs: Record<string, TableDef> = {
     ],
   },
 
-  SalesAgreementTable: {
-    name: "SalesAgreementTable",
-    description: "Sales agreement (blanket order) header. In D365FO sales agreements are stored in the shared agreement framework: AgreementHeader with the SalesAgreement classification. Sales orders released against the agreement inherit negotiated prices and track fulfilment against committed totals.",
-    module: "Sales and Marketing",
-    docsUrl: "https://learn.microsoft.com/en-us/dynamics365/supply-chain/sales-marketing/sales-agreements",
-    fields: [
-      {
-        name: "AgreementClassification",
-        type: "Int64",
-        fkTarget: "AgreementClassification.RecId",
-        note: "Agreement classification (SalesAgreement) that identifies this as a sales agreement.",
-      },
-      {
-        name: "Currency",
-        type: "String",
-        fkTarget: "Currency.CurrencyCode",
-        note: "Currency of the agreement.",
-      },
-      {
-        name: "DefaultDimension",
-        type: "Int64",
-        fkTarget: "DimensionAttributeValueSet.RecId",
-        note: "Default financial dimensions for the agreement.",
-      },
-      {
-        name: "DocumentTitle",
-        type: "String",
-        note: "Agreement title.",
-      },
-      {
-        name: "EarliestLineEffectiveDate",
-        type: "Date",
-        note: "Earliest effective date across all agreement lines.",
-      },
-      {
-        name: "LatestLineExpirationDate",
-        type: "Date",
-        note: "Latest expiration date across all agreement lines.",
-      },
-      {
-        name: "AgreementState",
-        type: "Enum",
-        note: "State of the agreement (validated, on hold, closed, etc.).",
-      },
-    ],
-  },
-
-  SalesAgreementLine: {
-    name: "SalesAgreementLine",
-    description: "Sales agreement commitment line. In D365FO stored in the shared AgreementLine table under a SalesAgreement-classified AgreementHeader; each line specifies a quantity or value commitment for an item. Released sales order lines consume the committed quantity/amount.",
-    module: "Sales and Marketing",
-    docsUrl: "https://learn.microsoft.com/en-us/dynamics365/supply-chain/sales-marketing/sales-agreements",
-    fields: [
-      {
-        name: "Agreement",
-        type: "Int64",
-        fkTarget: "AgreementHeader.RecId",
-        note: "FK to the parent agreement header.",
-      },
-      {
-        name: "AgreementLineType",
-        type: "Enum",
-        note: "Line type: item or category commitment.",
-      },
-      {
-        name: "ItemId",
-        type: "String",
-        fkTarget: "InventTable.ItemId",
-        note: "Item the commitment applies to.",
-      },
-      {
-        name: "Category",
-        type: "Int64",
-        fkTarget: "EcoResCategory.RecId",
-        note: "Procurement/sales category the commitment applies to.",
-      },
-      {
-        name: "LineNumber",
-        type: "Decimal",
-        note: "Line number within the agreement.",
-      },
-      {
-        name: "EffectiveDate",
-        type: "Date",
-        note: "Start of the commitment period.",
-      },
-      {
-        name: "ExpirationDate",
-        type: "Date",
-        note: "End of the commitment period.",
-      },
-      {
-        name: "IsMaxEnforced",
-        type: "Enum",
-        note: "Whether the commitment quantity/amount is a maximum that cannot be exceeded.",
-      },
-    ],
-  },
   SalesLine: {
     name: "SalesLine",
     description: "Individual product or service lines on a sales order, tracking quantities through confirmation, picking, delivery, and invoicing.",
@@ -4384,20 +4288,6 @@ export const tableDefs: Record<string, TableDef> = {
     ],
   },
 
-  TaxGroup: {
-    name: "TaxGroup",
-    description: "Sales tax group header - defines the set of tax codes applicable to a customer, vendor, or transaction. The D365FO table is TaxGroupHeading.",
-    module: "Tax",
-    docsUrl: "https://learn.microsoft.com/en-us/common-data-model/schema/core/operationscommon/tables/finance/tax/group/taxgroupheading",
-    fields: [
-      { name: "TaxGroup", type: "String", note: "Sales tax group code (primary key)." },
-      { name: "TaxGroupName", type: "String", note: "Name of the sales tax group." },
-      { name: "TaxGroupRounding", type: "Enum", note: "Rounding method applied to tax amounts for the group." },
-      { name: "TaxGroupSetup", type: "Enum", note: "Tax calculation setup variant for the group (standard, India, etc.)." },
-      { name: "TaxPrintDetail", type: "Enum", note: "Level of tax detail printed on documents for this group." },
-    ],
-  },
-
   CustSettlement: {
     name: "CustSettlement",
     description: "Links an AR invoice transaction to the payment (or other offset) transaction that settles it, recording the settled amount and date.",
@@ -4744,105 +4634,6 @@ export const tableDefs: Record<string, TableDef> = {
     ],
   },
 
-  PurchAgreementTable: {
-    name: "PurchAgreementTable",
-    description: "Purchase agreement (blanket purchase order) header. In D365FO stored in the shared AgreementHeader table with the PurchAgreement classification. Purchase orders released against the agreement inherit negotiated prices and track fulfilment against committed totals.",
-    module: "Procurement and Sourcing",
-    docsUrl: "https://learn.microsoft.com/en-us/dynamics365/supply-chain/procurement/purchase-agreements",
-    fields: [
-      {
-        name: "AgreementClassification",
-        type: "Int64",
-        fkTarget: "AgreementClassification.RecId",
-        note: "Agreement classification (PurchAgreement) that identifies this as a purchase agreement.",
-      },
-      {
-        name: "Currency",
-        type: "String",
-        fkTarget: "Currency.CurrencyCode",
-        note: "Currency of the agreement.",
-      },
-      {
-        name: "DefaultDimension",
-        type: "Int64",
-        fkTarget: "DimensionAttributeValueSet.RecId",
-        note: "Default financial dimensions for the agreement.",
-      },
-      {
-        name: "DocumentTitle",
-        type: "String",
-        note: "Agreement title.",
-      },
-      {
-        name: "EarliestLineEffectiveDate",
-        type: "Date",
-        note: "Earliest effective date across all agreement lines.",
-      },
-      {
-        name: "LatestLineExpirationDate",
-        type: "Date",
-        note: "Latest expiration date across all agreement lines.",
-      },
-      {
-        name: "AgreementState",
-        type: "Enum",
-        note: "State of the agreement (validated, on hold, closed, etc.).",
-      },
-    ],
-  },
-
-  PurchAgreementLine: {
-    name: "PurchAgreementLine",
-    description: "Purchase agreement commitment line. In D365FO stored in the shared AgreementLine table under a PurchAgreement-classified AgreementHeader; each line specifies a quantity or value commitment for an item. Released purchase order lines consume the committed quantity/amount.",
-    module: "Procurement and Sourcing",
-    docsUrl: "https://learn.microsoft.com/en-us/dynamics365/supply-chain/procurement/purchase-agreements",
-    fields: [
-      {
-        name: "Agreement",
-        type: "Int64",
-        fkTarget: "AgreementHeader.RecId",
-        note: "FK to the parent agreement header.",
-      },
-      {
-        name: "AgreementLineType",
-        type: "Enum",
-        note: "Line type: item or category commitment.",
-      },
-      {
-        name: "ItemId",
-        type: "String",
-        fkTarget: "InventTable.ItemId",
-        note: "Item the commitment applies to.",
-      },
-      {
-        name: "Category",
-        type: "Int64",
-        fkTarget: "EcoResCategory.RecId",
-        note: "Procurement/sales category the commitment applies to.",
-      },
-      {
-        name: "LineNumber",
-        type: "Decimal",
-        note: "Line number within the agreement.",
-      },
-      {
-        name: "EffectiveDate",
-        type: "Date",
-        note: "Start of the commitment period.",
-      },
-      {
-        name: "ExpirationDate",
-        type: "Date",
-        note: "End of the commitment period.",
-      },
-      {
-        name: "IsMaxEnforced",
-        type: "Enum",
-        note: "Whether the commitment quantity/amount is a maximum that cannot be exceeded.",
-      },
-    ],
-  },
-
   PurchLine: {
     name: "PurchLine",
     description: "Purchase order line. Each line specifies a product/category, quantity, price, storage dimensions, and financial dimensions for one ordered item on the PO.",
@@ -4858,23 +4649,6 @@ export const tableDefs: Record<string, TableDef> = {
       { name: "PurchPrice", type: "Decimal", note: "Agreed unit price in order currency" },
       { name: "LineAmount", type: "Decimal", note: "Net line amount (PurchQty × PurchPrice after discounts)" },
       { name: "RemainPurchPhysical", type: "Decimal", note: "Quantity not yet received; decrements on each product receipt" },
-    ],
-  },
-
-  ChargesSetup: {
-    name: "ChargesSetup",
-    description: "Auto charges setup (MarkupAutoTable in D365FO) - defines charge codes automatically applied to orders based on account, item, and delivery mode scope.",
-    module: "Accounts Receivable / Procurement and Sourcing",
-    docsUrl: "https://learn.microsoft.com/dynamics365/supply-chain/procurement/automatic-charges-allocation",
-    fields: [
-      { name: "AccountCode", type: "Enum", note: "Scope of the auto charge: table (customer/vendor), group, or all." },
-      { name: "AccountRelation", type: "String", fkTarget: "CustTable.AccountNum", note: "Customer or vendor (or group) the auto charge applies to." },
-      { name: "ItemCode", type: "Enum", note: "Scope of the item: table (item), group, or all." },
-      { name: "ItemRelation", type: "String", fkTarget: "InventTable.ItemId", note: "Item (or item group) the auto charge applies to." },
-      { name: "DlvModeCode", type: "String", fkTarget: "DlvMode.Code", note: "Mode of delivery the auto charge applies to." },
-      { name: "ModuleCategory", type: "Enum", note: "Module the charge applies to (customer, vendor, etc.)." },
-      { name: "ModuleType", type: "Enum", note: "Document type (sales order, purchase order, etc.)." },
-      { name: "Description", type: "String", note: "Description of the auto charge." },
     ],
   },
 
@@ -4900,7 +4674,8 @@ export const tableDefs: Record<string, TableDef> = {
     fields: [
       { name: "RecId", type: "Int64", note: "Surrogate primary key" },
       { name: "VendPackingSlipJour", type: "Int64", fkTarget: "VendPackingSlipJour.RecId", note: "FK to the receipt journal header; groups lines under one delivery" },
-      { name: "LineNum", type: "Decimal", fkTarget: "PurchLine.LineNumber", note: "Matches PurchLine.LineNum to identify the PO line received" },
+      { name: "LineNum", type: "Decimal", note: "Line number inside this product receipt, not the PO line number" },
+      { name: "PurchaseLineLineNumber", type: "Int64", note: "PO line number; together with OrigPurchid it finds the PurchLine that was received. A field match, not a declared relation" },
       { name: "ItemId", type: "String", fkTarget: "InventTable.ItemId", note: "Product received on this line" },
       { name: "Qty", type: "Decimal", note: "Physical quantity received in purchase unit of measure" },
       { name: "InventTransId", type: "String", fkTarget: "InventTransOrigin.InventTransId", note: "Links to the inventory transaction that updated on-hand stock" },
@@ -5484,7 +5259,7 @@ export const tableDefs: Record<string, TableDef> = {
       {
         name: "shipmentId",
         type: "String",
-        fkTarget: "WHSShipmentTable.ShipmentId",
+        fkTarget: "WMSShipment.shipmentId",
         note: "Shipment the route picks for.",
       },
       {
@@ -5870,19 +5645,6 @@ export const tableDefs: Record<string, TableDef> = {
     ],
   },
 
-  LedgerCalendar: {
-    name: "LedgerCalendar",
-    description: "Fiscal calendar definition shared across legal entities and used for ledgers, fixed assets, and budget cycles. The D365FO table is FiscalCalendar.",
-    module: "General Ledger",
-    docsUrl: "https://learn.microsoft.com/dynamics365/finance/budgeting/fiscal-calendars-fiscal-years-periods",
-    fields: [
-      { name: "RecId", type: "Int64", note: "Surrogate primary key" },
-      { name: "Ledger", type: "Int64", fkTarget: "Ledger.RecId", note: "FK to the ledger (legal entity) this calendar assignment applies to" },
-      { name: "FiscalCalendar", type: "Int64", fkTarget: "FiscalCalendar.RecId", note: "FK to the fiscal calendar used by this ledger" },
-      { name: "AllowTransactionsInOpenPeriods", type: "Enum", note: "Controls whether transactions are allowed in open periods (0=Yes, 1=No — requires explicit period opening)" },
-    ],
-  },
-
   LedgerAllocationRule: {
     name: "LedgerAllocationRule",
     description: "Allocation rule for automatically distributing ledger balances or fixed amounts to destination accounts. Supports four methods: Basis (proportional to a ledger balance), Fixed Percentage, Fixed Weight, and Equally.",
@@ -5949,46 +5711,13 @@ export const tableDefs: Record<string, TableDef> = {
       { name: "CurrencyCode", type: "String", note: "Natural primary key — ISO 4217 code (e.g. 'USD', 'EUR', 'GBP')" },
       { name: "Txt", type: "String", note: "Full name of the currency (e.g. 'US dollar')" },
       { name: "Symbol", type: "String", note: "Currency symbol (e.g. '$', '€', '£')" },
-      { name: "RoundOffType", type: "Enum", note: "Rounding method: 0=Ordinary, 1=Downward, 2=Upward" },
-      { name: "RoundOffFinancial", type: "Decimal", note: "Rounding unit for financial amounts (e.g. 0.01 for cent precision)" },
-      { name: "RoundOffSales", type: "Decimal", note: "Rounding unit for sales prices" },
-      { name: "RoundOffPurchase", type: "Decimal", note: "Rounding unit for purchase prices" },
-    ],
-  },
-
-  LedgerConsolidate: {
-    name: "LedgerConsolidate",
-    description: "Consolidation template - the setup record that defines source legal entities, account mappings, and currency translation for a consolidation run (D365FO template-based consolidation; the AX2012 LedgerConsolidate table no longer exists).",
-    module: "General Ledger / Consolidations",
-    docsUrl: "https://learn.microsoft.com/common-data-model/schema/core/operationscommon/tables/finance/ledger/transactionheader/ledgerconsolidatehist",
-    fields: [
-      { name: "Name", type: "String", note: "Consolidation template name." },
-      { name: "Description", type: "String", note: "Description of the consolidation template." },
-      { name: "FromAccount", type: "String", note: "Source main account range start for account mapping." },
-      { name: "ToAccount", type: "String", note: "Source main account range end for account mapping." },
-      { name: "ProcessMode", type: "Enum", note: "Process mode for the consolidation run." },
-      { name: "ConsolidateAccountSource", type: "Enum", note: "Source of consolidation account mapping (ledger or group)." },
-      { name: "UseConsolidateAccount", type: "Enum", note: "Whether consolidation accounts are used for the run." },
-      { name: "TransferCurrent", type: "Enum", note: "Whether current-period balances are transferred." },
-      { name: "TransferBudget", type: "Enum", note: "Whether budget balances are transferred." },
-    ],
-  },
-
-  LedgerConsolidateTrans: {
-    name: "LedgerConsolidateTrans",
-    description: "Consolidation history - one record per executed consolidation run, identifying the source subsidiary, period, and processing details (D365FO LedgerConsolidateHist).",
-    module: "General Ledger / Consolidations",
-    docsUrl: "https://learn.microsoft.com/en-us/dynamics365/finance/budgeting/consolidation-elimination-overview",
-    fields: [
-      { name: "RecId", type: "Int64", note: "Surrogate primary key." },
-      { name: "CompanyIdOrigin", type: "String", fkTarget: "DataArea.Id", note: "Source (subsidiary) legal entity of the consolidation run." },
-      { name: "FromDate", type: "Date", note: "Start of the consolidation period." },
-      { name: "ToDate", type: "Date", note: "End of the consolidation period." },
-      { name: "Description", type: "String", note: "Description of the consolidation run." },
-      { name: "Reviewed", type: "Enum", note: "Whether the consolidation result has been reviewed." },
-      { name: "Reversed", type: "Enum", note: "Whether the consolidation run has been reversed." },
-      { name: "ProcessDateTime", type: "UtcDateTime", note: "Timestamp of the consolidation run." },
-      { name: "BatchJobId", type: "Int64", fkTarget: "BatchJob.RecId", note: "Batch job that executed the consolidation run." },
+      { name: "RoundingPrecision", type: "Real", note: "General rounding unit for amounts in this currency (e.g. 0.01 for cents)" },
+      { name: "RoundOffSales", type: "Real", note: "Rounding unit for sales order amounts" },
+      { name: "RoundOffTypeSales", type: "Enum", note: "Rounding method that goes with RoundOffSales" },
+      { name: "RoundOffPurch", type: "Real", note: "Rounding unit for purchase order amounts" },
+      { name: "RoundOffTypePurch", type: "Enum", note: "Rounding method that goes with RoundOffPurch" },
+      { name: "RoundOffPrice", type: "Real", note: "Rounding unit for unit prices" },
+      { name: "RoundOffTypePrice", type: "Enum", note: "Rounding method that goes with RoundOffPrice" },
     ],
   },
 
@@ -6332,37 +6061,6 @@ export const tableDefs: Record<string, TableDef> = {
     ],
   },
 
-  WHSCountingJournalTable: {
-    name: "WHSCountingJournalTable",
-    description: "Cycle count plan header - creates count work for items/locations according to thresholds and plan lines. Count results are registered and posted through counting journals (InventJournalTable/InventJournalTrans).",
-    module: "Warehouse Management – worksheet header (per legal entity)",
-    docsUrl: "https://learn.microsoft.com/dynamics365/supply-chain/warehousing/cycle-counting",
-    fields: [
-      { name: "CycleCountPlanId", type: "String", note: "Cycle count plan identifier; the plan generates count work." },
-      { name: "Description", type: "String", note: "Description of the cycle count plan." },
-      { name: "DaysBetween", type: "Int", note: "Number of days between counts for items covered by the plan." },
-      { name: "MaxCounts", type: "Int", note: "Maximum number of counts for an item per cycle." },
-      { name: "WorkPoolId", type: "String", fkTarget: "WHSWorkPool.WorkPoolId", note: "Work pool for the generated count work." },
-      { name: "WorkTemplateCode", type: "String", fkTarget: "WHSWorkTemplateTable.WorkTemplateCode", note: "Work template used to generate count work." },
-    ],
-  },
-
-  WHSCountingJournalLine: {
-    name: "WHSCountingJournalLine",
-    description: "Cycle count work line - one row per item/location counted, with expected vs counted quantity. Links to the WHSWorkTable work record that triggered the count.",
-    module: "Warehouse Management – worksheet line (per legal entity)",
-    docsUrl: "https://learn.microsoft.com/dynamics365/supply-chain/warehousing/cycle-counting",
-    fields: [
-      { name: "WorkId", type: "String", fkTarget: "WHSWorkTable.WorkId", note: "Count work the line belongs to." },
-      { name: "ItemId", type: "String", fkTarget: "InventTable.ItemId", note: "Item being counted." },
-      { name: "InventDimId", type: "String", fkTarget: "InventDim.inventDimId", note: "Inventory dimensions of the counted location." },
-      { name: "QtyCounted", type: "Decimal", note: "Quantity counted by the worker." },
-      { name: "QtyExpected", type: "Decimal", note: "Expected quantity from the system." },
-      { name: "CycleCountCounted", type: "Enum", note: "Whether the count line has been counted." },
-      { name: "LineNum", type: "Decimal", note: "Line number within the count work." },
-    ],
-  },
-
   InventSettlement: {
     name: "InventSettlement",
     description: "Inventory cost settlement record created by the inventory close process. Each row links a financially posted receipt transaction (TransRecId) to a financially posted issue transaction (SettleTransId), recording the quantity settled and the cost adjustment amount. Cancelled settlements carry a NoYes Cancelled flag; the table's only self-reference is SettleTransId → SettleTransId, declared with RelationshipType Link. The settlement's own inventory transaction links to InventTransOrigin via InventTransId (a different column from SettleTransId, whose EDT is InventSettleTransId).",
@@ -6373,22 +6071,6 @@ export const tableDefs: Record<string, TableDef> = {
       { name: "Voucher", type: "string", note: "GL voucher from the inventory close adjustment posting" },
       { name: "TransRecId", type: "int64", note: "FK → InventTrans.RecId (receipt side)" },
       { name: "Cancelled", type: "Enum", note: "Indicates the settlement record was cancelled." },
-    ],
-  },
-
-  InventCostListTable: {
-    name: "InventCostListTable",
-    description: "BOM cost calculation list line (CDM entity: InventCostList). Stores the itemised cost component rows produced when rolling up a standard cost via the BOM cost calculation engine. Grouped into bundles; each row captures the item, BOM level, and cost contribution. Used during standard cost activation and inventory close recalculation. In CDM this entity is named InventCostList (Calculation list in TransactionLine).",
-    module: "Cost Management – transaction line (per legal entity)",
-    docsUrl: "https://learn.microsoft.com/en-us/common-data-model/schema/core/operationscommon/tables/supplychain/inventory/transactionline/inventcostlist",
-    fields: [
-      { name: "RecId", type: "int64", note: "Surrogate PK" },
-      { name: "ItemId", type: "string", note: "FK → InventTable.ItemId; the item whose cost is captured" },
-      { name: "BOMLevel", type: "int32", note: "BOM nesting depth level (0 = top-level item)" },
-      { name: "Bundle", type: "int64", note: "FK → InventCostBundleList; groups rows from the same calculation run; nullable" },
-      { name: "NumOfIteration", type: "int32", note: "Number of calculation iterations (for circular BOM detection); nullable, read-only" },
-      { name: "Voucher", type: "string", note: "Calculation voucher; read-only" },
-      { name: "DataAreaId", type: "string", note: "Legal-entity partition; read-only" },
     ],
   },
 
@@ -6437,7 +6119,7 @@ export const tableDefs: Record<string, TableDef> = {
       { name: "NameAlias", type: "String(100)", note: "Nickname or alias; nullable" },
       { name: "Initials", type: "String(10)", note: "Initials of the person; nullable" },
       { name: "LanguageId", type: "String(7)", note: "Preferred language code; nullable" },
-      { name: "NameSequenceDisplayAs", type: "Enum", note: "Display format for name (First Last vs Last, First)" },
+      { name: "NameSequence", type: "Int64", fkTarget: "DirNameSequence.RecId", note: "Points to the rule that orders the name parts (First Last vs Last, First)" },
       { name: "InstanceRelationType", type: "Int64", note: "Subtype discriminator linking to employee, contact, vendor, etc." },
     ],
   },
@@ -7040,30 +6722,6 @@ export const tableDefs: Record<string, TableDef> = {
     ],
   },
 
-  SMADispatchBoard: {
-    name: "SMADispatchBoard",
-    description: "Dispatch team - groups service technicians for dispatch assignment. The dispatch board itself is a form (SMADispatchBoard), not a table.",
-    module: "Service Management",
-    docsUrl: "https://learn.microsoft.com/en-us/dynamics365/supply-chain/service-management/dispatch-board",
-    fields: [
-      { name: "DispatchTeamId", type: "String", fkTarget: "SMADispatchTeamTable.DispatchTeamId", note: "Dispatch team identifier." },
-      { name: "Description", type: "String", note: "Description of the dispatch team." },
-      { name: "WorkerOwner", type: "Int64", fkTarget: "HcmWorker.RecId", note: "Worker who owns the dispatch team." },
-    ],
-  },
-
-  ResResource: {
-    name: "ResResource",
-    description: "Resource identifier (ResResourceIdentifier in CDM) — each record maps a schedulable resource (person or machine) to its backing WrkCtrTable entry. The RecId of this table is the 'resource ID' used across project scheduling, resource booking, and service dispatch activities.",
-    module: "Project Management and Accounting / Service Management",
-    docsUrl: "https://learn.microsoft.com/common-data-model/schema/core/operationscommon/tables/professionalservices/projectmanagementandaccounting/miscellaneous/resresourceidentifier",
-    fields: [
-      { name: "RecId", type: "int64", note: "PK – the resource ID referenced by ResBooking, ResAssignment, and service dispatch" },
-      { name: "RefRecId", type: "int64", note: "FK → WrkCtrTable.RecId (or HcmWorker.RecId) – the backing record; determined by RefTableId" },
-      { name: "RefTableId", type: "int32", note: "AOS table ID discriminator – identifies whether backing record is WrkCtrTable (machine) or HcmWorker (person)" },
-    ],
-  },
-
   WrkCtrTable: {
     name: "WrkCtrTable",
     description: "Work center / resource — shared table used by both Production Control and Service Management. Defines a schedulable capacity unit: an individual person, machine, or resource group. Technicians appear here with IsIndividualResource=1.",
@@ -7078,23 +6736,6 @@ export const tableDefs: Record<string, TableDef> = {
       { name: "ProcessCategoryId", type: "string", note: "FK → RouteCostCategory – cost category for processing time; nullable" },
       { name: "SetUpCategoryId", type: "string", note: "FK → RouteCostCategory – cost category for setup time; nullable" },
       { name: "Exclusive", type: "Enum", note: "Exclusive scheduling flag – prevents double-booking; nullable" },
-    ],
-  },
-
-  SMAContractTable: {
-    name: "SMAContractTable",
-    description: "Service contract — header table capturing billing terms and coverage scope for a customer service contract, linked to subscriptions and service agreements. NOTE: Not published as a standalone table in the CDM schema; in D365FO SCM, service billing contracts are managed through SMASubscriptionTable (recurring) and SMAAgreementTable (project-based).",
-    module: "Service Management",
-    docsUrl: "https://learn.microsoft.com/dynamics365/supply-chain/service-management/service-subscriptions",
-    fields: [
-      { name: "RecId", type: "int64", note: "PK – surrogate key" },
-      { name: "ContractId", type: "string", note: "Natural key – contract identifier" },
-      { name: "CustAccount", type: "string", note: "FK → CustTable – the billing customer" },
-      { name: "Name", type: "string", note: "Contract description / name" },
-      { name: "ProjId", type: "string", note: "FK → ProjTable – project used for cost and revenue tracking" },
-      { name: "StartDate", type: "date", note: "Contract coverage start date" },
-      { name: "EndDate", type: "date", note: "Contract coverage end date; nullable" },
-      { name: "Status", type: "int32", note: "Enum – Active / Suspended / Cancelled" },
     ],
   },
 
@@ -7120,24 +6761,6 @@ export const tableDefs: Record<string, TableDef> = {
     ],
   },
 
-  SMASubscriptionTrans: {
-    name: "SMASubscriptionTrans",
-    description: "Subscription transaction — records each fee transaction (Regular, Credit, Reduction days, Accrual) generated for a service subscription. These are the source lines proposed for invoicing; after posting, they are linked to a CustInvoiceJour record. NOTE: Physical D365FO table not published in CDM schema (CDM Transaction folder contains only SMAAccruePeriodLine and related tables).",
-    module: "Service Management",
-    docsUrl: "https://learn.microsoft.com/dynamics365/supply-chain/service-management/create-subscription-fee-transactions",
-    fields: [
-      { name: "RecId", type: "int64", note: "PK – surrogate key" },
-      { name: "SubscriptionId", type: "string", note: "FK → SMASubscriptionTable – parent subscription" },
-      { name: "TransactionType", type: "int32", note: "Enum – Regular=1, CreditNote=2, ReductionDays=3, Accrual=4" },
-      { name: "PeriodFrom", type: "date", note: "Start of the fee coverage period" },
-      { name: "PeriodTo", type: "date", note: "End of the fee coverage period" },
-      { name: "Amount", type: "decimal", note: "Transaction fee amount in subscription currency" },
-      { name: "CurrencyCode", type: "string", note: "FK → Currency – transaction currency" },
-      { name: "InvoiceId", type: "string", note: "FK → CustInvoiceJour – populated after the fee transaction is invoiced; nullable" },
-      { name: "Status", type: "int32", note: "Enum – Open / Invoiced / Cancelled" },
-    ],
-  },
-
   // ── PTP tables ──────────────────────────────
   ReqTrans: {
     name: "ReqTrans",
@@ -7159,23 +6782,6 @@ export const tableDefs: Record<string, TableDef> = {
       { name: "OpenStatus", type: "int32", note: "" },
       { name: "ActionDays", type: "decimal", note: "" },
       { name: "Level", type: "int32", note: "" },
-    ],
-  },
-
-  ReqPlanData: {
-    name: "ReqPlanData",
-    description: "Master plan data settings — stores coverage parameters per item–coverage group combination within a master plan. Controls reorder point, minimum/maximum quantities, safety stock, and the coverage code (Period, Requirement, Min/Max) that governs how planned orders are calculated for each item in the plan.",
-    module: "Master Planning",
-    docsUrl: "https://learn.microsoft.com/en-us/dynamics365/supply-chain/master-planning/coverage-settings",
-    fields: [
-      { name: "RecId", type: "Int64", note: "Surrogate primary key" },
-      { name: "ItemId", type: "String", fkTarget: "InventTable.ItemId", note: "FK to the item these coverage settings apply to" },
-      { name: "ReqPlanId", type: "String", fkTarget: "ReqPlanSched.ReqPlanIdSched", note: "FK to the master plan this data row belongs to" },
-      { name: "CovCode", type: "Enum", note: "Coverage code: 0=Period, 1=Requirement, 2=MinMax, 3=Manual" },
-      { name: "MinQty", type: "Decimal", note: "Minimum on-hand quantity (safety stock) to maintain" },
-      { name: "MaxQty", type: "Decimal", note: "Maximum on-hand quantity target (used with Min/Max coverage)" },
-      { name: "ReorderPoint", type: "Decimal", note: "On-hand level at which a replenishment order is triggered" },
-      { name: "LeadTime", type: "Int32", note: "Override lead time in days for this item in this plan" },
     ],
   },
 
@@ -7213,39 +6819,6 @@ export const tableDefs: Record<string, TableDef> = {
       { name: "VendId", type: "String", fkTarget: "VendTable.AccountNum", note: "Preferred vendor for the planned purchase order." },
       { name: "PlanVersion", type: "Int64", fkTarget: "ReqPlanVersion.RecId", note: "FK to the plan version this planned order belongs to" },
       { name: "ReqPOStatus", type: "Enum", note: "Planned order status (unfirmed, firmed, completed, etc.)." },
-    ],
-  },
-
-  ReqPOPlanVersion: {
-    name: "ReqPOPlanVersion",
-    description: "Master plan version - each plan run creates a version record; planned orders (ReqPO, ReqTrans) reference it via PlanVersion.",
-    module: "Master Planning",
-    docsUrl: "https://learn.microsoft.com/en-us/dynamics365/supply-chain/master-planning/master-planning-setup",
-    fields: [
-      { name: "ReqPlanId", type: "String", fkTarget: "ReqPlan.ReqPlanId", note: "Master plan the version belongs to." },
-      { name: "Active", type: "Enum", note: "Whether this plan version is active." },
-      { name: "LastCostCalculationDateTime", type: "UtcDateTime", note: "Timestamp of the last cost calculation for the plan run." },
-    ],
-  },
-
-  InventForecastTable: {
-    name: "InventForecastTable",
-    description: "Sales forecast lines (demand forecast) used as input to master planning. The D365FO AOT table is ForecastSales.",
-    module: "SupplyChain / MasterPlanning / WorksheetLine",
-    docsUrl: "https://learn.microsoft.com/common-data-model/schema/core/operationscommon/tables/supplychain/masterplanning/worksheetline/forecastsales",
-    fields: [
-      { name: "RecId", type: "int64", note: "" },
-      { name: "ItemId", type: "string", note: "" },
-      { name: "StartDate", type: "Date", note: "Start date of the forecast period." },
-      { name: "ModelId", type: "string", note: "" },
-      { name: "SalesQty", type: "Decimal", note: "Forecast sales quantity for the period." },
-      { name: "CustAccountId", type: "string", note: "" },
-      { name: "CustGroupId", type: "string", note: "" },
-      { name: "InventDimId", type: "string", note: "" },
-      { name: "ItemBOMId", type: "string", note: "" },
-      { name: "ItemRouteId", type: "string", note: "" },
-      { name: "AllocateMethod", type: "int32", note: "" },
-      { name: "Active", type: "int32", note: "" },
     ],
   },
 
@@ -7427,7 +7000,7 @@ export const tableDefs: Record<string, TableDef> = {
       { name: "ProdId", type: "String", fkTarget: "ProdTable.ProdId", note: "FK to the production order consuming the component" },
       { name: "ItemId", type: "String", fkTarget: "InventTable.ItemId", note: "Component (ingredient) item being consumed — mandatory" },
       { name: "InventDimId", type: "String", fkTarget: "InventDim.InventDimId", note: "Inventory dimensions (site/warehouse/location/batch) the component is picked from" },
-      { name: "InventTransId", type: "String", fkTarget: "InventTransOrigin.InventTransId", note: "Inventory transaction origin — links this consumption line to the InventTrans issue it creates on posting" },
+      { name: "InventTransId", type: "String", fkTarget: "ProdBOM.InventTransId", note: "Lot ID of the production BOM line this consumption belongs to; the same ID finds the InventTransOrigin of the issue" },
       { name: "InventTransChildRefId", type: "String", note: "Child reference id for the InventTrans records created by posting this line" },
       { name: "InventTransChildType", type: "Enum", note: "Child transaction type that qualifies InventTransChildRefId" },
       { name: "OprNum", type: "Int", note: "Route operation the component is consumed at, for operation-level backflushing" },
@@ -7454,9 +7027,9 @@ export const tableDefs: Record<string, TableDef> = {
       { name: "ProjCostAmount", type: "Real", note: "Cost amount for the project consumption line" },
       { name: "ProjCostPrice", type: "Real", note: "Cost price per unit used for the project consumption line" },
       { name: "ProjSalesPrice", type: "Real", note: "Sales price per unit when the consumption is billed to the project customer" },
-      { name: "ProjSalesCurrencyId", type: "String", fkTarget: "ProjectSalesCurrency.CurrencyCode", note: "Currency of ProjSalesPrice" },
-      { name: "ProjTaxGroupId", type: "String", fkTarget: "ProjectTaxGroupHeading.TaxGroup", note: "Sales tax group for the project consumption line" },
-      { name: "ProjTaxItemGroupId", type: "String", fkTarget: "ProjectTaxItemGroupHeading.TaxItemGroup", note: "Item sales tax group for the project consumption line" },
+      { name: "ProjSalesCurrencyId", type: "String", fkTarget: "Currency.CurrencyCode", note: "Currency of ProjSalesPrice" },
+      { name: "ProjTaxGroupId", type: "String", fkTarget: "TaxGroupHeading.TaxGroup", note: "Sales tax group for the project consumption line" },
+      { name: "ProjTaxItemGroupId", type: "String", fkTarget: "TaxItemGroupHeading.TaxItemGroup", note: "Item sales tax group for the project consumption line" },
       { name: "Voucher", type: "String", note: "Ledger voucher generated when the journal posts" },
       { name: "TransDate", type: "Date", note: "Posting date of the journal line — mandatory, drives the inventory and ledger period" },
       { name: "FinTag", type: "Int64", fkTarget: "FinTag.RecId", note: "Financial tag used for ledger dimension derivation" },
@@ -7523,23 +7096,6 @@ export const tableDefs: Record<string, TableDef> = {
     ],
   },
 
-  CostCalculationResult: {
-    name: "CostCalculationResult",
-    description: "Cost calculation result — stores the output of a BOM/route cost calculation for an item or production order. Each row holds one cost component line (material, labor, overhead, subcontracting) broken down by cost group and cost version. Used to review estimated vs. realised production costs.",
-    module: "Cost Management / Production Control",
-    docsUrl: "https://learn.microsoft.com/en-us/dynamics365/supply-chain/cost-management/bom-calculations",
-    fields: [
-      { name: "RecId", type: "Int64", note: "Surrogate primary key" },
-      { name: "ItemId", type: "String", fkTarget: "InventTable.ItemId", note: "Item for which the cost was calculated" },
-      { name: "CostingVersionId", type: "String", note: "FK to the costing version containing the cost data" },
-      { name: "CostGroupId", type: "String", note: "Cost group classifying this cost line (Material, Labor, Overhead, etc.)" },
-      { name: "CalcType", type: "Enum", note: "Calculation type: 0=Standard, 1=Realized — distinguishes estimates from actuals" },
-      { name: "CostAmount", type: "Decimal", note: "Calculated cost amount for this component line" },
-      { name: "Qty", type: "Decimal", note: "Quantity the cost amount is based on" },
-      { name: "InventDimId", type: "String", fkTarget: "InventDim.inventDimId", note: "Inventory dimension (site/warehouse) the cost applies to" },
-    ],
-  },
-
   // ── PROJ tables ──────────────────────────────
   ProjTable: {
     name: "ProjTable",
@@ -7588,22 +7144,6 @@ export const tableDefs: Record<string, TableDef> = {
       { name: "Party", type: "int64", note: "FK → DirPartyTable; generic party link for non-customer funders" },
       { name: "PaymentTermsId", type: "string", note: "Payment terms applied to this funding source's invoices" },
       { name: "PostingProfile", type: "string", note: "Customer posting profile override for this funding source" },
-    ],
-  },
-
-  ProjContract: {
-    name: "ProjContract",
-    description: "Project billing contract (called 'Invoice project' in the D365FO UI; CDM entity name ProjInvoiceTable) — the sales-side contract that governs how one or more projects are invoiced. Defines payment terms, invoice format, currency, and is the parent of ProjFundingSource records. ProjTable.ProjInvoiceProjId is the FK into this table.",
-    module: "Project Management and Accounting",
-    docsUrl: "https://learn.microsoft.com/en-us/common-data-model/schema/core/operationscommon/tables/professionalservices/projectmanagementandaccounting/main/projinvoicetable",
-    fields: [
-      { name: "ProjInvoiceId", type: "string", note: "Natural key — billing contract ID (referenced as ContractId by ProjFundingSource)" },
-      { name: "Name", type: "string", note: "Invoicing name / contract description" },
-      { name: "CurrencyId", type: "string", note: "Invoicing currency for this contract" },
-      { name: "Payment", type: "string", note: "FK → PaymTerms; payment terms applied to all invoices under this contract" },
-      { name: "NumberSequenceGroupId", type: "string", note: "Number sequence group controlling invoice numbering" },
-      { name: "PSAProgressInvoicing", type: "int32", note: "Flag: enables progress invoicing (partial billing) for fixed-price" },
-      { name: "PSARetainPercent", type: "decimal", note: "Customer retention / holdback percentage deducted from invoices" },
     ],
   },
 
@@ -7760,22 +7300,6 @@ export const tableDefs: Record<string, TableDef> = {
       { name: "ProjInvoiceProjId", type: "string", note: "FK → ProjInvoiceTable (billing contract) under which this invoice was created" },
       { name: "CurrencyId", type: "string", note: "Invoice currency" },
       { name: "CashDisc", type: "String", fkTarget: "CashDisc.CashDiscCode", note: "Cash discount terms for the billing contract." },
-    ],
-  },
-
-  ProjInvoiceTrans: {
-    name: "ProjInvoiceTrans",
-    description: "Project invoice line — in D365FO, invoice lines are stored in per-type tables (ProjInvoiceEmpl for hours, ProjInvoiceItem for materials, ProjInvoiceCost for expenses, ProjInvoiceRevenue for fees, ProjInvoiceOnAcc for on-account). Each line traces back to the originating subledger transaction (e.g. ProjEmplTrans for hour lines).",
-    module: "Project Management and Accounting",
-    docsUrl: "https://learn.microsoft.com/en-us/common-data-model/schema/core/operationscommon/tables/professionalservices/projectmanagementandaccounting/transaction/projinvoiceitem",
-    fields: [
-      { name: "RecId", type: "int64", note: "Surrogate PK" },
-      { name: "ProjInvoiceId", type: "string", note: "FK → ProjInvoiceJour (the parent posted invoice journal)" },
-      { name: "ProjId", type: "string", note: "FK → ProjTable; project the line relates to" },
-      { name: "CategoryId", type: "string", note: "FK → ProjCategory; category of the invoiced work" },
-      { name: "TransDate", type: "date", note: "Date of the underlying transaction being invoiced" },
-      { name: "SalesAmount", type: "decimal", note: "Invoice line amount (sales price × quantity)" },
-      { name: "OrigTransId", type: "string", note: "FK → ProjEmplTrans.TransId (or equivalent); traces invoice line to source transaction" },
     ],
   },
 

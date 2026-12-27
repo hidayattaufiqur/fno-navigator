@@ -48,3 +48,6 @@ jobs:
 
       - name: Stage impact validation (creates in stage.tables, doesNot resolved)
         run: node tests/validate-impact.mjs
+
+      - name: Content validation (no empty entries, README counts match the data)
+        run: node tests/validate-content.mjs
