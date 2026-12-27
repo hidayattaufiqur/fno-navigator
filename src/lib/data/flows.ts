@@ -2729,7 +2729,7 @@ export const flows: Flow[] = [
           }
         ],
         pitfalls: [
-          'No balance after enrollment: the balance is the sum of LeaveBankTransaction rows, and accruals come from the accrual job',
+          'No balance after enrollment: the balance is the sum of LeaveBankTransaction rows. Enrollment adds a Grant row with the grant of the plan tier, which can be zero; accruals come from the accrual job',
           'A saved or submitted request does not lower the balance: its LeaveBankTransaction rows come when the approved request is processed',
           'The older HcmLeaveType and HcmEmploymentLeave tables are not used by the Leave and absence module',
         ],
@@ -7030,7 +7030,7 @@ export const tableDefs: Record<string, TableDef> = {
       { name: "AssignedWorker", type: "Int64", fkTarget: "HcmWorker.RecId", note: "Worker the task is assigned to." },
       { name: "AssignedPosition", type: "Int64", fkTarget: "HcmPosition.RecId", note: "Position the task is assigned to." },
       { name: "CompletionDateTime", type: "UtcDateTime", note: "Date and time the task was completed." },
-      { name: "IsOptional", type: "Enum", note: "Whether the task is optional and does not block process completion." },
+      { name: "IsOptional", type: "Enum", note: "Whether the task is optional." },
       { name: "TemplateTask", type: "Int64", note: "Template task this task was created from." },
     ],
   },
@@ -7045,7 +7045,7 @@ export const tableDefs: Record<string, TableDef> = {
       { name: "PlanType", type: "Int64", fkTarget: "BenefitPlanType.RecId", note: "Plan type category this benefit plan is grouped under." },
       { name: "PlanTypeCode", type: "Enum", note: "Kind of coverage the plan provides, such as medical, dental, vision or life." },
       { name: "LegalEntity", type: "Int64", fkTarget: "CompanyInfo.RecId", note: "Legal entity that offers this benefit plan." },
-      { name: "Status", type: "Enum", note: "Whether the plan is currently active or inactive." },
+      { name: "Status", type: "Enum", note: "Whether the plan is active, inactive or closed." },
       { name: "InceptionDate", type: "Date", note: "Date the benefit plan takes effect." },
       { name: "ValidFrom", type: "UtcDateTime", note: "Date and time the plan record becomes effective." },
       { name: "ValidTo", type: "UtcDateTime", note: "Date and time the plan record stops being effective." },
@@ -7108,7 +7108,7 @@ export const tableDefs: Record<string, TableDef> = {
       { name: "Plan", type: "Int64", fkTarget: "BenefitPlan.RecId", note: "Benefit plan the worker is enrolled in." },
       { name: "Program", type: "Int64", note: "Benefit program the enrollment belongs to." },
       { name: "PlanTypeCode", type: "Enum", note: "Kind of coverage enrolled in, such as medical, dental or life." },
-      { name: "Status", type: "Enum", note: "Whether the worker selected or waived this plan." },
+      { name: "Status", type: "Enum", note: "Whether the worker selected or waived this plan, or has not chosen yet." },
       { name: "CoverageOption", type: "Int64", fkTarget: "BenefitCoverageOption.RecId", note: "Coverage option chosen for the enrollment." },
       { name: "CoverageStartDate", type: "Date", note: "Date the worker's coverage starts." },
       { name: "CoverageEndDate", type: "Date", note: "Date the worker's coverage ends." },
@@ -7159,10 +7159,10 @@ export const tableDefs: Record<string, TableDef> = {
       { name: "Plan", type: "Int64", fkTarget: "LeavePlan.RecId", note: "Leave plan the worker is enrolled in." },
       { name: "StartDate", type: "Date", note: "Date the worker's enrollment starts." },
       { name: "EndDate", type: "Date", note: "Date the worker's enrollment ends." },
-      { name: "IsAccrualSuspended", type: "Enum", note: "Whether leave accrual is currently suspended for this enrollment." },
+      { name: "IsAccrualSuspended", type: "Enum", note: "Whether accrual is switched off for this enrollment." },
       { name: "AccrualStartDate", type: "Date", note: "Date from which leave starts accruing for the worker." },
       { name: "CustomDate", type: "Date", note: "Custom date used as the basis for tier or accrual calculation." },
-      { name: "TierBasis", type: "Enum", note: "Date basis used to determine which accrual tier the worker falls in." },
+      { name: "TierBasis", type: "Enum", note: "What decides the accrual tier of the worker: a date, such as the hire or seniority date, or the hours worked." },
     ],
   },
 
@@ -7228,7 +7228,7 @@ export const tableDefs: Record<string, TableDef> = {
 
   HcmWorkerActionTerminate: {
     name: "HcmWorkerActionTerminate",
-    description: "Termination details attached to a worker personnel action, written when a worker is terminated.",
+    description: "Termination details of a worker personnel action, written when the termination is submitted as an action.",
     module: "Human Resources",
     fields: [
       { name: "ActionState", type: "Int64", fkTarget: "HcmActionState.RecId", note: "Personnel action this termination detail belongs to." },
