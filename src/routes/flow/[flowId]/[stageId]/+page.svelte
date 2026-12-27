@@ -36,10 +36,20 @@
   // are standing on one, so the buttons never imply a return or a dunning run
   // happens on every sale.
   $: navStages = stage.optional ? filteredStages : filteredStages.filter((s) => !s.optional)
-  $: currentIndex = navStages.findIndex((stageItem) => stageItem.id === stage.id)
+  $: here = flow.stages.indexOf(stage)
+  $: previous = navStages.filter((s) => flow.stages.indexOf(s) < here).at(-1)
+  $: next = navStages.find((s) => flow.stages.indexOf(s) > here)
+
+  // the list order puts a branch next to stages it does not follow; flow.edges knows
+  $: branchOf = Object.fromEntries(
+    flow.stages.filter((s) => s.optional).map((s) => {
+      const from = flow.edges.find((e) => e.to === s.id)?.from
+      return [s.id, flow.stages.find((x) => x.id === from)?.title]
+    }),
+  )
 
   $: mainStages = flow.stages.filter((s) => !s.optional)
-  $: position = stage.optional ? 'Optional step' : `Step ${mainStages.indexOf(stage) + 1} of ${mainStages.length}`
+  $: position = stage.optional ? `Optional, after ${branchOf[stage.id]}` : `Step ${mainStages.indexOf(stage) + 1} of ${mainStages.length}`
 
   // phones show the line of stages only when asked
   let lineOpen = false
@@ -105,7 +115,7 @@
             <li class:optional={item.optional}>
               <a href="/flow/{flow.id}/{item.id}" aria-current={item.id === stage.id ? 'page' : undefined}>
                 <i class="stop" class:optional={item.optional}></i>
-                <span>{item.title}{#if item.optional}<small>Optional</small>{/if}</span>
+                <span>{item.title}{#if item.optional}<small>Optional, after {branchOf[item.id]}</small>{/if}</span>
               </a>
             </li>
           {/each}
@@ -275,12 +285,10 @@
     {/if}
 
     <nav class="steps" aria-label="Previous and next stage">
-      {#if currentIndex > 0}
-        {@const previous = navStages[currentIndex - 1]}
+      {#if previous}
         <a href="/flow/{flow.id}/{previous.id}"><small>Previous</small>{previous.title}</a>
       {/if}
-      {#if currentIndex >= 0 && currentIndex < navStages.length - 1}
-        {@const next = navStages[currentIndex + 1]}
+      {#if next}
         <a href="/flow/{flow.id}/{next.id}" class="next"><small>Next</small>{next.title}</a>
       {/if}
     </nav>

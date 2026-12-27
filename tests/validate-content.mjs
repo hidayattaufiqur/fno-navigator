@@ -38,6 +38,12 @@ for (const { flow, stage } of stages) {
 }
 
 for (const { flow, stage } of stages) {
+  if (stage.optional && !flow.edges.some((e) => e.to === stage.id && flow.stages.some((s) => s.id === e.from))) {
+    fail(`${flow.id}/${stage.id}: optional, but no edge leads to it — add one to edges, the page names the stage it follows`)
+  }
+}
+
+for (const { flow, stage } of stages) {
   for (const table of stage.tables) {
     if (!tableDefs[table]) fail(`${flow.id}/${stage.id}: ${table} has no page — add it to tableDefs`)
   }
