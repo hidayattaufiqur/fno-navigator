@@ -44,7 +44,7 @@ What one stage looks like, excerpted from the first Order to Cash stage:
 ```text
 Create Quote
   roles       Sales
-  menu path   Sales and marketing > Sales quotes > All sales quotes
+  menu path   Sales and marketing > Sales quotations > All quotations
   tables      SalesQuotationTable, SalesQuotationLine, CustTable,
               PriceDiscTable, PriceDiscAdmTrans
   relations   SalesQuotationTable.CustAccount -> CustTable.AccountNum

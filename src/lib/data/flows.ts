@@ -107,15 +107,15 @@ export const flows: Flow[] = [
         title: 'Create Quote',
         description: 'Capture a customer offer with pricing, validity dates, and item lines before converting to a sales order.',
         roles: ['Sales'],
-        menuPaths: ['Sales and marketing > Sales quotes > All sales quotes'],
+        menuPaths: ['Sales and marketing > Sales quotations > All quotations'],
         docs: [
           {
             title: 'Sales quotations overview',
             url: 'https://learn.microsoft.com/dynamics365/supply-chain/sales-marketing/tasks/create-edit-sales-quotations'
           },
           {
-            title: 'Trade agreements (price/discount)',
-            url: 'https://learn.microsoft.com/dynamics365/supply-chain/sales-marketing/price-simulation'
+            title: 'Create a new trade agreement',
+            url: 'https://learn.microsoft.com/dynamics365/supply-chain/sales-marketing/tasks/create-new-trade-agreement'
           }
         ],
         pitfalls: [
@@ -468,7 +468,7 @@ export const flows: Flow[] = [
         docs: [
           {
             title: 'Returns overview',
-            url: 'https://learn.microsoft.com/dynamics365/supply-chain/sales-marketing/returns-overview',
+            url: 'https://learn.microsoft.com/dynamics365/supply-chain/sales-marketing/sales-returns',
           },
         ],
         pitfalls: [
@@ -503,7 +503,7 @@ export const flows: Flow[] = [
         roles: ['AR'],
         menuPaths: [
           'Accounts receivable > Payments > Customer payment journal',
-          'Accounts receivable > Transactions > Settle open transactions',
+          'Accounts receivable > Customers > All customers',
         ],
         docs: [
           {
@@ -586,8 +586,8 @@ export const flows: Flow[] = [
         description: 'Optional branch: the invoice is not paid by its due date. Collection letters and interest notes chase the overdue balance; recovery is still settled in the payment stage.',
         roles: ['AR', 'Controller'],
         menuPaths: [
-          'Accounts receivable > Credit and collections > Collection letter',
-          'Accounts receivable > Credit and collections > Interest',
+          'Credit and collections > Collection letter > Create collection letters',
+          'Credit and collections > Interest > Create interest notes',
         ],
         docs: [
           {
@@ -653,7 +653,7 @@ export const flows: Flow[] = [
         title: 'Create Requisition',
         description: 'Request items/services for approval.',
         roles: ['Buyer', 'CSR'],
-        menuPaths: ['Procurement and sourcing > Purchase requisitions'],
+        menuPaths: ['Procurement and sourcing > Purchase requisitions > All purchase requisitions'],
         docs: [
           {
             title: 'Purchase requisitions overview',
@@ -769,7 +769,7 @@ export const flows: Flow[] = [
         title: 'Product Receipt',
         description: 'Receive goods/services and update on-hand. Posting the receipt is the action on the purchase order; the product receipt journal is the posted result you review afterwards.',
         roles: ['Warehouse'],
-        menuPaths: ['Procurement and sourcing > Purchase orders > All purchase orders > Receive > Product receipt'],
+        menuPaths: ['Procurement and sourcing > Purchase orders > All purchase orders', 'Procurement and sourcing > Purchase orders > Receiving products > Product receipt'],
         docs: [
           {
             title: 'Product receipts against purchase orders',
@@ -939,10 +939,10 @@ export const flows: Flow[] = [
       {
         id: 'vendor-payment',
         title: 'Vendor Payment',
-        description: 'Propose and settle vendor payments. A payment proposal (VendPaymProposalEdit) generates and edits the payment journal from due open items; manual payment journal entry in Accounts payable > Payments > Payment journal is a separate route to the same posting. Payment posts to bank/cash and settles the vendor open item.',
+        description: 'Propose and settle vendor payments. A payment proposal (VendPaymProposalEdit) generates and edits the payment journal from due open items; manual payment journal entry in Accounts payable > Payments > Vendor payment journal is a separate route to the same posting. Payment posts to bank/cash and settles the vendor open item.',
         roles: ['AP'],
         menuPaths: [
-          'Accounts payable > Payments > Payment journal',
+          'Accounts payable > Payments > Vendor payment journal',
         ],
         docs: [
           {
@@ -1115,7 +1115,7 @@ export const flows: Flow[] = [
         docs: [
           {
             title: 'Planned orders and firming',
-            url: 'https://learn.microsoft.com/dynamics365/supply-chain/master-planning/planned-orders'
+            url: 'https://learn.microsoft.com/dynamics365/supply-chain/master-planning/planning-optimization/planned-order-firming'
           }
         ],
         pitfalls: ['Planned order journal not set up for the order type', 'Estimation fails on missing cost categories'],
@@ -1619,11 +1619,11 @@ export const flows: Flow[] = [
         title: 'Project Quotation',
         description: 'Scope and price the project quotation, complete its approval workflow, then confirm it from Periodic > Quotations and transfer some or all lines to a new or existing project; where needed, copy the quotation to a project forecast.',
         roles: ['Project', 'Sales'],
-        menuPaths: ['Project management and accounting > Quotations'],
+        menuPaths: ['Project management and accounting > Quotations > Project quotations'],
         docs: [
           {
             title: 'Project quotations',
-            url: 'https://learn.microsoft.com/en-us/dynamics365/finance/project-management/project-quotations'
+            url: 'https://learn.microsoft.com/dynamics365/project-operations/prod-pma/project-quotations'
           }
         ],
         pitfalls: ['Funding source not set', 'Category setup incomplete'],
@@ -1652,11 +1652,11 @@ export const flows: Flow[] = [
         title: 'Project Contract & WBS',
         description: 'Choose the project type and contract, define forecasts and budgets, then build and publish the WBS; project type determines downstream invoicing.',
         roles: ['Project'],
-        menuPaths: ['Project management and accounting > Projects'],
+        menuPaths: ['Project management and accounting > Projects > All projects', 'Project management and accounting > Projects > Project contracts'],
         docs: [
           {
             title: 'Project contracts',
-            url: 'https://learn.microsoft.com/en-us/dynamics365/finance/project-management/project-contracts'
+            url: 'https://learn.microsoft.com/dynamics365/project-operations/prod-pma/project-contracts'
           }
         ],
         pitfalls: ['WBS not published', 'Funding rules incomplete'],
@@ -1691,7 +1691,7 @@ export const flows: Flow[] = [
         title: 'Execute & Track',
         description: 'Capture hours, expenses, and item consumption; complete required review, approval, and posting so project actuals are available for tracking and billing. Materials may flow through item requirements, purchase orders, and packing slips.',
         roles: ['Project'],
-        menuPaths: ['Project management and accounting > Timesheets'],
+        menuPaths: ['Project management and accounting > Timesheets > All timesheets'],
         docs: [
           {
             title: 'Project transactions overview',
@@ -1730,7 +1730,7 @@ export const flows: Flow[] = [
         title: 'Invoice (On-account/Progress)',
         description: 'Create and review invoice proposals; posting creates the customer invoice. Time-and-material billing selects eligible project transactions, while fixed-price billing uses on-account transactions or billing schedules. Revenue recognition is a separate process in the next stage.',
         roles: ['Project', 'AR'],
-        menuPaths: ['Project management and accounting > Periodic > Project invoices'],
+        menuPaths: ['Project management and accounting > Project invoices > Project invoice proposals', 'Project management and accounting > Periodic > Project invoices > Create project invoice proposals'],
         docs: [
           {
             title: 'Manage project invoice proposals',
@@ -1756,7 +1756,7 @@ export const flows: Flow[] = [
         title: 'Revenue Recognition',
         description: "Use the project's cost-and-revenue profile and completion method to calculate and review revenue recognition, then post recognized revenue or deferrals. This is separate from invoice proposal posting.",
         roles: ['Controller'],
-        menuPaths: ['Project management and accounting > Periodic > Revenue recognition'],
+        menuPaths: ['Project management and accounting > Periodic > Estimates > Create estimates', 'Project management and accounting > Periodic > Estimates > Calculate estimates'],
         docs: [
           {
             title: 'Recognize project revenue',
@@ -2012,7 +2012,7 @@ export const flows: Flow[] = [
         title: 'Period Close Controls',
         description: 'After close work is complete, review and set the status for each ledger and fiscal-calendar period; use the Financial period close workspace to assign and track tasks, not as the period-status control.',
         roles: ['Controller'],
-        menuPaths: ['General ledger > Period close > Closing sheet; General ledger > Period close > Financial period close configuration (workspace)'],
+        menuPaths: ['General ledger > Period close > Ledger calendars', 'General ledger > Period close > Financial period close workspace', 'General ledger > Period close > Closing period adjustments'],
         docs: [
           {
             title: 'Financial period close workspace',
@@ -2044,7 +2044,7 @@ export const flows: Flow[] = [
         title: 'Year-end Close',
         description: 'At fiscal year-end, run year-end close to transfer balance-sheet balances and profit-and-loss balances to retained earnings; closing transactions are optional, and the process can be rerun after adjusting entries.',
         roles: ['Controller'],
-        menuPaths: ['Batch process — no menu item'],
+        menuPaths: ['General ledger > Period close > Year end close', 'General ledger > Ledger setup > Year-end close template setup'],
         docs: [
           {
             title: 'Year-end close',
@@ -2082,7 +2082,7 @@ export const flows: Flow[] = [
         title: 'Workers & Positions',
         description: 'Maintain worker and employment records, establish position hierarchies, and assign workers to positions through the assignment record.',
         roles: ['HR'],
-        menuPaths: ['Human resources > Workers > HcmWorkerListPage_Workers'],
+        menuPaths: ['Human resources > Workers > Workers'],
         docs: [
           {
             title: 'Positions — Dynamics 365 Human Resources',
@@ -2174,8 +2174,8 @@ export const flows: Flow[] = [
         description: 'Configure onboarding process templates and task configuration; execute onboarding as a process, not as a generic checklist table.',
         roles: ['HR'],
         menuPaths: [
-          'Human resources > Onboarding > HcmOnboardProcessTemplateListPage (business-process template, not a worker form)',
-          'Human resources > Onboarding > HcmOnboardTaskConfiguration'
+          'Human resources > Task management > Onboarding checklists',
+          'Human resources > Task management > Onboarding setup'
         ],
         docs: [
           {
@@ -2269,10 +2269,10 @@ export const flows: Flow[] = [
         description: 'Administer fixed and variable compensation plans, eligibility, and compensation events/processes; this is separate from benefit enrollment.',
         roles: ['HR'],
         menuPaths: [
-          'Human resources > Compensation > Fixed compensation > HcmCompensationLevel',
-          'Human resources > Compensation > Variable compensation > HRMCompVarPlanTable',
-          'Human resources > Compensation > Eligibility (compensation) > HRMCompEligibility',
-          'Human resources > Compensation > Process (compensation) > HRMCompEvent'
+          'Human resources > Compensation > Fixed compensation > Levels',
+          'Human resources > Compensation > Variable compensation > Variable compensation plans',
+          'Human resources > Compensation > Eligibility > Eligibility rules',
+          'Human resources > Compensation > Process > Process results'
         ],
         docs: [
           {
@@ -2302,7 +2302,7 @@ export const flows: Flow[] = [
         title: 'Benefits',
         description: 'Configure benefit plans, types, options and eligibility, and manage worker benefit records.',
         roles: ['HR'],
-        menuPaths: ['Unverified — benefits menu path not resolved'],
+        menuPaths: ['Human resources > Benefits > Benefits', 'Human resources > Benefits > Eligibility > Eligibility events'],
         docs: [
           {
             title: 'Configure benefit plans',
@@ -2310,7 +2310,6 @@ export const flows: Flow[] = [
           }
         ],
         pitfalls: [
-          'Benefits navigation is unverified — do not follow an assumed menu path',
           'Treating benefit eligibility as the same mechanism as compensation eligibility'
         ],
         prerequisites: ['Benefit plan/type/option and eligibility setup'],
@@ -2353,9 +2352,9 @@ export const flows: Flow[] = [
         description: 'Manage leave types and the confirmed employment leave/vacation records as an ongoing employment process.',
         roles: ['HR'],
         menuPaths: [
-          'Human resources > Workers > Leave > HcmEmploymentLeaveListPage',
-          'Human resources > Workers > Leave > HcmLeaveType',
-          'Human resources > Absence > HRMAbsenceCode'
+          'Human resources > Workers > Leave > Employee leave',
+          'Human resources > Workers > Leave > Leave types',
+          'Human resources > Absence > Absence codes'
         ],
         docs: [
           {
@@ -2400,9 +2399,9 @@ export const flows: Flow[] = [
         description: 'When employment ends, record the employment term and use the offboarding business-process template; this is a conditional terminal branch.',
         roles: ['HR', 'IT'],
         menuPaths: [
-          'Human resources > Offboarding > HcmOffboardProcessTemplateListPage (business-process template; there is no Terminate menu item)',
-          'Human resources > Offboarding > HcmOffboardTaskConfiguration',
-          'Human resources > Transitions > HcmTransitionProcessTemplateListPage'
+          'Human resources > Task management > Offboarding checklists',
+          'Human resources > Task management > Offboarding setup',
+          'Human resources > Task management > Transition checklists'
         ],
         docs: [
           {
@@ -2455,7 +2454,7 @@ export const flows: Flow[] = [
         title: 'Service Objects (Installed Base)',
         description: 'Maintain the customer assets or products that can receive service, and their service-object relations; this setup exists independently of a service order.',
         roles: ['Service'],
-        menuPaths: ['Service management > Setup > Service objects > Service objects (Unverified)'],
+        menuPaths: ['Service management > Setup > Service objects > Service objects'],
         docs: [
           {
             title: 'Service objects overview',
@@ -2473,7 +2472,7 @@ export const flows: Flow[] = [
         title: 'Service Agreements',
         description: 'Define project-backed service coverage, agreement group, validity, and work lines; an agreement can generate service orders but is not required for every order.',
         roles: ['Service'],
-        menuPaths: ['Service management > Service agreements'],
+        menuPaths: ['Service management > Service agreements > Service agreements'],
         docs: [
           {
             title: 'Develop and establish service agreements overview',
@@ -2541,7 +2540,7 @@ export const flows: Flow[] = [
         title: 'Service Orders',
         description: 'Create a customer-site service visit with one or more hour, item, expense, or fee lines. Orders can originate from an agreement or be created individually; this is the operational hub.',
         roles: ['Service'],
-        menuPaths: ['Service management > Service orders'],
+        menuPaths: ['Service management > Service orders > Service orders'],
         docs: [
           {
             title: 'Service orders',
@@ -2601,14 +2600,14 @@ export const flows: Flow[] = [
         title: 'Dispatch and Monitor',
         description: 'Use the dispatch board to review service-activity status, assigned workers, service times, and activities not yet dispatched; this is recurring monitoring/scheduling, not a one-time transaction gate.',
         roles: ['Service'],
-        menuPaths: ['Service management > Periodic tasks > Dispatch board'],
+        menuPaths: ['Service management > Perform periodic tasks > Dispatch board'],
         docs: [
           {
             title: 'Dispatch board',
             url: 'https://learn.microsoft.com/en-us/dynamics365/supply-chain/service-management/dispatch-board'
           }
         ],
-        pitfalls: ['Do not make dispatch a mandatory predecessor to every billing action; the board is revisited as activities change.', 'Microsoft Learn spells this menu "Perform periodic tasks"; this index uses "Periodic tasks" — same board, different wording.'],
+        pitfalls: ['Do not make dispatch a mandatory predecessor to every billing action; the board is revisited as activities change.'],
         prerequisites: ['Service activities exist', 'Dispatch-team worker assignments and technician availability are maintained'],
         tables: ['SMAServiceOrderTable', 'SMADispatchTeamTable', 'SMADispatchWorkerSetup', 'WrkCtrTable', 'ResResourceIdentifier'],
         relations: [
@@ -2627,7 +2626,7 @@ export const flows: Flow[] = [
         title: 'Invoice Service Orders',
         description: 'Complete and post service-order transactions through the associated project/service invoicing process. Keep this outcome separate from recurring subscription-fee billing.',
         roles: ['Service', 'AR'],
-        menuPaths: ['Service management > Service orders > Service invoices'],
+        menuPaths: ['Service management > Service orders > Service orders ready for posting', 'Service management > Perform periodic tasks > Service orders > Post service orders', 'Project management and accounting > Project invoices > Project invoice proposals'],
         docs: [
           {
             title: 'Service orders',
@@ -2646,7 +2645,7 @@ export const flows: Flow[] = [
         title: 'Service Subscription Fees',
         description: 'Maintain subscriptions and their recurring fee periods as a separate project-based invoicing stream; the fee transactions are invoiced to the customer.',
         roles: ['Service', 'AR'],
-        menuPaths: ['Service management > Service subscriptions'],
+        menuPaths: ['Service management > Service subscriptions > All service subscriptions', 'Service management > Perform periodic tasks > Service subscriptions > Create subscription fee'],
         docs: [
           {
             title: 'Service subscriptions',
