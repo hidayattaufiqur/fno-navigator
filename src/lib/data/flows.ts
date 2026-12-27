@@ -1450,9 +1450,15 @@ export const flows: Flow[] = [
             url: 'https://learn.microsoft.com/dynamics365/supply-chain/pim/product-information'
           }
         ],
-        pitfalls: ['Dimension group wrong for scenario', 'Tracking not aligned with WMS'],
+        pitfalls: ['Dimension group wrong for scenario', 'Tracking not aligned with WMS',
+          'No item group on the released product: inventory journals for the item cannot be posted',
+        ],
         prerequisites: ['Storage/tracking dimension groups', 'Item model group'],
-        tables: ['InventTable', 'InventTableModule', 'InventModelGroup', 'InventModelGroupItem', 'InventDim', 'EcoResProduct', 'EcoResCategory', 'EcoResCategoryHierarchy', 'InventItemGroup', 'InventItemGroupItem'],
+        tables: ['InventTable', 'InventTableModule', 'InventModelGroup', 'InventModelGroupItem', 'InventDim', 'EcoResProduct', 'EcoResCategory', 'EcoResCategoryHierarchy', 'InventItemGroup', 'InventItemGroupItem', 'EcoResStorageDimensionGroupItem', 'EcoResTrackingDimensionGroupItem'],
+        impact: {
+          creates: ['EcoResProduct', 'InventTable', 'InventTableModule', 'InventModelGroupItem', 'InventItemGroupItem', 'EcoResStorageDimensionGroupItem', 'EcoResTrackingDimensionGroupItem'],
+          doesNot: ['InventTrans', 'InventSum'],
+        },
         relations: [
           {
             from: 'InventTable',
@@ -1466,7 +1472,7 @@ export const flows: Flow[] = [
             to: 'InventTable',
             fields: ['InventTableModule.ItemId → InventTable.ItemId'],
             badge: 'declared FK',
-            note: 'Up to three rows per item (ModuleType 1/2/3) carry module-specific unit, price, and discount. AOT relation InventTable',
+            note: 'Three rows per item (ModuleType 0 inventory, 1 purchase, 2 sales) carry module-specific unit, price, and discount. AOT relation InventTable',
           },
           {
             from: 'InventModelGroupItem',
@@ -1503,6 +1509,13 @@ export const flows: Flow[] = [
             badge: 'declared FK',
             note: 'The item-to-item-group assignment itself. AOT relation InventTable also constrains ItemDataAreaId as the company qualifier',
           },
+          {
+            from: 'EcoResStorageDimensionGroupItem',
+            to: 'InventTable',
+            fields: ['EcoResStorageDimensionGroupItem.ItemId = InventTable.ItemId'],
+            badge: 'declared FK',
+            note: 'Which storage dimensions the item uses in this company. The tracking group is assigned in the same way',
+          },
         ],
       },
       {
@@ -1517,9 +1530,14 @@ export const flows: Flow[] = [
             url: 'https://learn.microsoft.com/dynamics365/supply-chain/inventory/inventory-on-hand-list'
           }
         ],
-        pitfalls: ['Reservation hierarchies conflicting', 'Negative inventory settings wrong'],
-        prerequisites: ['Reservation hierarchies', 'Coverage groups'],
-        tables: ['InventSum', 'WHSInventReserve', 'InventDim', 'WHSReservationHierarchy'],
+        pitfalls: ['Reservation hierarchies conflicting', 'Negative stock is allowed or blocked by the item model group of the item, not by one company setting',
+          'InventSum can keep rows with zero quantity: look at the quantities, not at whether a row exists',
+        ],
+        prerequisites: ['Reservation hierarchies', 'Item model group with the negative stock settings'],
+        tables: ['InventSum', 'WHSInventReserve', 'InventDim', 'WHSReservationHierarchy', 'WHSReservationHierarchyElement'],
+        impact: {
+          doesNot: ['InventSum', 'WHSInventReserve', 'InventTrans'],
+        },
         relations: [
           {
             from: 'InventSum',
@@ -1549,9 +1567,15 @@ export const flows: Flow[] = [
             url: 'https://learn.microsoft.com/dynamics365/supply-chain/warehousing/create-transfer-order-from-warehouse-app'
           }
         ],
-        pitfalls: ['In-transit warehouse missing', 'Dimensions not aligned on transfer'],
+        pitfalls: ['The from-warehouse has no transit warehouse: the order cannot be saved, because the transit warehouse is required on it', 'Dimensions not aligned on transfer',
+          'InventTrans rows exist from the moment the line is saved. Shipping and receiving change their status and add the rows for the transit warehouse',
+        ],
         prerequisites: ['Transfer orders setup', 'In-transit settings'],
-        tables: ['InventTransferTable', 'InventTransferLine', 'InventTrans', 'InventTransOrigin', 'WHSWorkTable', 'WHSLoadTable'],
+        tables: ['InventTransferTable', 'InventTransferLine', 'InventTrans', 'InventTransOrigin', 'WHSWorkTable', 'WHSLoadTable', 'InventTransferJour'],
+        impact: {
+          creates: ['InventTransferTable', 'InventTransferLine', 'InventTransOrigin', 'InventTrans', 'InventTransferJour'],
+          doesNot: ['PurchTable', 'SalesTable', 'CustInvoiceJour'],
+        },
         relations: [
           {
             from: 'InventTransferLine',
@@ -1571,7 +1595,7 @@ export const flows: Flow[] = [
               'InventTransferLine.InventTransIdTransitTo = InventTransOrigin.InventTransId'
             ],
             badge: 'declared FK',
-            note: 'Transfer posting creates one transaction origin per transfer role, all declared directly on InventTransferLine: AOT relations ShipmentInventTransOrigin (InventTransId), ReceiveInventTransOrigin (InventTransIdReceive), ScrapInventTransOrigin (InventTransIdScrap), TransitFromInventTransOrigin (InventTransIdTransitFrom), TransitToInventTransOrigin (InventTransIdTransitTo)',
+            note: 'Each line carries one transaction id per role, assigned when the line is saved, all declared directly on InventTransferLine: AOT relations ShipmentInventTransOrigin (InventTransId), ReceiveInventTransOrigin (InventTransIdReceive), ScrapInventTransOrigin (InventTransIdScrap), TransitFromInventTransOrigin (InventTransIdTransitFrom), TransitToInventTransOrigin (InventTransIdTransitTo)',
           },
           {
             from: 'InventTrans',
@@ -1586,7 +1610,14 @@ export const flows: Flow[] = [
             fields: ['WHSWorkTable.OrderNum = InventTransferTable.TransferId'],
             badge: 'conditional FK — requires WorkTransType = WHSWorkTransType::TransferIssue or WHSWorkTransType::TransferReceipt',
             note: 'If WMS, a transfer order generates warehouse work. Two AOT relations on the same field pair, gated by Fixed discriminator: TransferOrderIssue (WorkTransType = WHSWorkTransType::TransferIssue) and TransferOrderReciept (WorkTransType = WHSWorkTransType::TransferReceipt). Relation name spelled "Reciept" in AOT. No relation exists between InventTransferLine and WHSWorkTable',
-          }
+          },
+          {
+            from: 'InventTransferJour',
+            to: 'InventTransferTable',
+            fields: ['InventTransferJour.TransferId = InventTransferTable.TransferId'],
+            badge: 'declared FK',
+            note: 'One row per posted shipment or receipt: the history of the order',
+          },
         ]
       },
       {
@@ -1601,9 +1632,15 @@ export const flows: Flow[] = [
             url: 'https://learn.microsoft.com/dynamics365/supply-chain/warehousing/cycle-counting'
           }
         ],
-        pitfalls: ['Counting journals blocked by open work', 'Thresholds not set'],
+        pitfalls: ['Counting journals blocked by open work', 'Thresholds not set',
+          'The on-hand quantity changes when the counting journal is posted, not when the count is entered',
+        ],
         prerequisites: ['Counting groups', 'Work policy'],
-        tables: ['WHSCycleCountPlan', 'WHSWorkLineCycleCount', 'InventJournalTable', 'InventJournalTrans'],
+        tables: ['WHSCycleCountPlan', 'WHSWorkLineCycleCount', 'InventJournalTable', 'InventJournalTrans', 'InventCountGroup', 'InventTrans'],
+        impact: {
+          creates: ['WHSWorkLineCycleCount', 'InventJournalTable', 'InventJournalTrans', 'InventTrans'],
+          doesNot: ['InventTransferTable', 'InventClosing'],
+        },
         relations: [
           {
             from: 'WHSWorkLineCycleCount',
@@ -1638,9 +1675,21 @@ export const flows: Flow[] = [
             url: 'https://learn.microsoft.com/dynamics365/supply-chain/cost-management/inventory-close'
           }
         ],
-        pitfalls: ['Open production or transfers blocking'],
-        prerequisites: ['All POs/SOs posted'],
-        tables: ['InventSettlement', 'InventClosing', 'InventTrans', 'InventCostList', 'SubledgerVoucherGeneralJournalEntry'],
+        pitfalls: [
+          'Open orders do not stop the close. Their transactions are just not financially updated yet, so they are not settled',
+          'Only one close or recalculation can run at a time',
+          'After the close you cannot post inventory before the closing date, unless you reverse it',
+        ],
+        prerequisites: [
+          'Open ledger period for the closing date',
+          'Profit and loss accounts for inventory adjustment',
+          'Receipts and issues of the period posted with their invoices',
+        ],
+        tables: ['InventSettlement', 'InventClosing', 'InventTrans', 'InventCostList', 'SubledgerVoucherGeneralJournalEntry', 'GeneralJournalEntry'],
+        impact: {
+          creates: ['InventClosing', 'InventSettlement', 'InventCostList', 'SubledgerVoucherGeneralJournalEntry', 'GeneralJournalEntry'],
+          doesNot: ['InventJournalTable', 'InventTransferTable'],
+        },
         relations: [
           {
             from: 'InventSettlement',
@@ -9090,6 +9139,67 @@ export const tableDefs: Record<string, TableDef> = {
       { name: "PaymSched", type: "String", fkTarget: "PaymSched.Name", note: "Payment schedule linked to the terms of payment." },
       { name: "CustomerUpdateDueDate", type: "Enum", note: "How open customer due dates are updated when the terms change." },
       { name: "VendorUpdateDueDate", type: "Enum", note: "How open vendor due dates are updated when the terms change." },
+    ],
+  },
+
+  InventTransferJour: {
+    name: "InventTransferJour",
+    description: "One posted shipment or receipt of a transfer order. An order shipped in two parts has two shipment rows.",
+    module: "Inventory Management",
+    fields: [
+      { name: "TransferId", type: "String", fkTarget: "InventTransferTable.TransferId", note: "The transfer order." },
+      { name: "VoucherId", type: "String", note: "Voucher of the posting; also found on the inventory transactions." },
+      { name: "UpdateType", type: "Enum", note: "Whether the row is a shipment or a receipt." },
+      { name: "TransDate", type: "Date", note: "Posting date." },
+      { name: "InventLocationIdFrom", type: "String", fkTarget: "InventLocation.InventLocationId", note: "Warehouse the goods leave." },
+      { name: "InventLocationIdTo", type: "String", fkTarget: "InventLocation.InventLocationId", note: "Warehouse the goods go to." },
+      { name: "InventLocationIdTransit", type: "String", fkTarget: "InventLocation.InventLocationId", note: "Warehouse that holds the goods on the way." },
+      { name: "TrackingId", type: "String", note: "Tracking number of the shipment." },
+    ],
+  },
+
+  InventCountGroup: {
+    name: "InventCountGroup",
+    description: "A counting group: decides when items in it are due for counting. It is assigned per item and warehouse.",
+    module: "Inventory Management",
+    fields: [
+      { name: "CountGroupId", type: "String", note: "Group id." },
+      { name: "Name", type: "String", note: "Name of the group." },
+      { name: "CountCode", type: "Enum", note: "What triggers a count, for example a fixed period or zero stock." },
+      { name: "CountPeriod", type: "Int", note: "Days between counts when a period is used." },
+    ],
+  },
+
+  EcoResStorageDimensionGroupItem: {
+    name: "EcoResStorageDimensionGroupItem",
+    description: "Assigns a storage dimension group to a released product in one company.",
+    module: "Product Information Management",
+    fields: [
+      { name: "ItemId", type: "String", note: "The released product." },
+      { name: "ItemDataAreaId", type: "String", note: "Company of the released product." },
+      { name: "StorageDimensionGroup", type: "Int64", fkTarget: "EcoResStorageDimensionGroup.RecId", note: "The group that says whether site, warehouse, location and license plate are used." },
+    ],
+  },
+
+  EcoResTrackingDimensionGroupItem: {
+    name: "EcoResTrackingDimensionGroupItem",
+    description: "Assigns a tracking dimension group to a released product in one company.",
+    module: "Product Information Management",
+    fields: [
+      { name: "ItemId", type: "String", note: "The released product." },
+      { name: "ItemDataAreaId", type: "String", note: "Company of the released product." },
+      { name: "TrackingDimensionGroup", type: "Int64", fkTarget: "EcoResTrackingDimensionGroup.RecId", note: "The group that says whether batch, serial number and owner are used." },
+    ],
+  },
+
+  WHSReservationHierarchyElement: {
+    name: "WHSReservationHierarchyElement",
+    description: "One level of a reservation hierarchy. Levels above the location must be known on the order; the warehouse picks the levels below it.",
+    module: "Warehouse Management",
+    fields: [
+      { name: "ReservationHierarchy", type: "Int64", note: "The hierarchy this level belongs to." },
+      { name: "DimensionFieldId", type: "Int", note: "The inventory dimension at this level." },
+      { name: "ReservationHierarchyLevel", type: "Int", note: "Order of the level, starting at the top." },
     ],
   },
 }
