@@ -234,7 +234,7 @@
         "A"
       ],
       "weakestTier": "D",
-      "why": "ARBITRATED: the true deterministic Order-to-Cash spine from line to customer subledger, even at 4 tables. Left unpinned, the Currency wormhole wins in fallback mode."
+      "why": "ARBITRATED: Follows the order to its invoice, and the invoice to the customer transaction. Shorter paths through Currency only share a currency code, so they match unrelated records."
     },
     {
       "id": "custtrans-salesline-otc",
@@ -255,7 +255,7 @@
         "D"
       ],
       "weakestTier": "D",
-      "why": "Reverse of SalesLine \u2192 CustTrans: the true deterministic Order-to-Cash spine from customer subledger to line. Left unpinned, the Currency wormhole wins in fallback mode."
+      "why": "Reverse of SalesLine \u2192 CustTrans: Follows the customer transaction to its invoice, and the invoice to the order. Shorter paths through Currency only share a currency code, so they match unrelated records."
     },
     {
       "id": "custtable-custtrans-otc",
@@ -486,7 +486,7 @@
         "A"
       ],
       "weakestTier": "A",
-      "why": "ARBITRATED (was Currency): header-level canonical path. Line-level precision would be PurchLine -> VendInvoiceTrans -> VendInvoiceJour, kept as a separate fixture because a PO can have partial invoices."
+      "why": "ARBITRATED (was Currency): matches on order level. To match exact lines, use PurchLine -> VendInvoiceTrans -> VendInvoiceJour, because an order can have partial invoices."
     },
     {
       "id": "vendinvoicejour-purchline-p2p",
@@ -505,7 +505,7 @@
         "A"
       ],
       "weakestTier": "A",
-      "why": "Reverse of PurchLine \u2192 VendInvoiceJour: ARBITRATED (was Currency): header-level canonical path. Line-level precision would be PurchLine -> VendInvoiceTrans -> VendInvoiceJour, kept as a separate fixture because a PO can have partial invoices."
+      "why": "Reverse of PurchLine \u2192 VendInvoiceJour: ARBITRATED (was Currency): matches on order level. To match exact lines, use PurchLine -> VendInvoiceTrans -> VendInvoiceJour, because an order can have partial invoices."
     },
     {
       "id": "purchline-vendinvoicetrans-p2p",
