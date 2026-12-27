@@ -34,5 +34,5 @@ export function syncGraphUrl({ graph, modules }) {
     const mods = modules
     mods.length && mods.length < CANONICAL.length ? sp.set('modules', mods.join(',')) : sp.delete('modules')
   }
-  history.replaceState(null, '', `${location.pathname}?${sp.toString()}`)
+  history.replaceState(history.state, '', `${location.pathname}?${sp.toString()}`)
 }
