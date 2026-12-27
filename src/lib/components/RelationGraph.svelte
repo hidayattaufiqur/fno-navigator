@@ -2,7 +2,7 @@
   import { goto } from '$app/navigation'
   import { joinEdges } from '$lib/graph/joinEdges'
   import { orbitOrder, orbitPoints } from '$lib/graph/orbitOrder'
-  import { tableDefs } from '$lib/data/flows'
+  import { isDocumentedFk } from '$lib/graph/documentedFk'
   import { tableHref } from '$lib/tablePages'
 
   /** @type {string} */
@@ -26,95 +26,35 @@
   let hasDragged = $state(false)
   let dragStart  = $state({ x: 0, y: 0, panX: 0, panY: 0 })
   let svgEl      = $state(/** @type {SVGSVGElement | null} */ (null))
+  let scrollEl   = $state(/** @type {HTMLDivElement | null} */ (null))
 
-  // Non-passive wheel + touch listeners so preventDefault works
+  // The plain wheel and one finger scroll the page; Ctrl + wheel zooms.
+  // Not passive, so preventDefault can stop the browser's own zoom.
   $effect(() => {
     if (!svgEl) return
-
-    // ── Wheel (desktop zoom) ──────────────────────────────────────────────
+    const svg = svgEl
     const onWheel = (e) => {
+      if (!e.ctrlKey && !e.metaKey) return
       e.preventDefault()
-      const rect = svgEl.getBoundingClientRect()
-      const mx = (e.clientX - rect.left) / rect.width
-      const my = (e.clientY - rect.top)  / rect.height
-      const factor  = e.deltaY < 0 ? 1.15 : 1 / 1.15
-      const newZoom = Math.max(0.35, Math.min(6, zoom * factor))
-      const vbW = canvasWidth  / zoom
-      const vbH = canvasHeight / zoom
-      const svgX = panX + mx * vbW
-      const svgY = panY + my * vbH
-      panX = svgX - mx * (canvasWidth  / newZoom)
-      panY = svgY - my * (canvasHeight / newZoom)
-      zoom = newZoom
+      const rect = svg.getBoundingClientRect()
+      zoomTo(zoom * (e.deltaY < 0 ? 1.15 : 1 / 1.15), (e.clientX - rect.left) / rect.width, (e.clientY - rect.top) / rect.height)
     }
-
-    // ── Touch (mobile pan + pinch-zoom) ───────────────────────────────────
-    /** @type {{ clientX: number; clientY: number }[]} */
-    let lastTouches = []
-
-    const onTouchStart = (e) => {
-      e.preventDefault()
-      lastTouches = Array.from(e.touches).map(t => ({ clientX: t.clientX, clientY: t.clientY }))
-      if (e.touches.length === 1) {
-        isDragging = true
-        hasDragged = false
-        dragStart = { x: e.touches[0].clientX, y: e.touches[0].clientY, panX, panY }
-      }
-    }
-
-    const onTouchMove = (e) => {
-      e.preventDefault()
-      if (e.touches.length === 1 && isDragging) {
-        const dx = e.touches[0].clientX - dragStart.x
-        const dy = e.touches[0].clientY - dragStart.y
-        if (Math.abs(dx) > 4 || Math.abs(dy) > 4) hasDragged = true
-        const rect   = svgEl.getBoundingClientRect()
-        const scaleX = (canvasWidth  / zoom) / rect.width
-        const scaleY = (canvasHeight / zoom) / rect.height
-        panX = dragStart.panX - dx * scaleX
-        panY = dragStart.panY - dy * scaleY
-      } else if (e.touches.length === 2 && lastTouches.length >= 2) {
-        const t1 = e.touches[0], t2 = e.touches[1]
-        const lt1 = lastTouches[0], lt2 = lastTouches[1]
-        const newDist = Math.hypot(t2.clientX - t1.clientX, t2.clientY - t1.clientY)
-        const oldDist = Math.hypot(lt2.clientX - lt1.clientX, lt2.clientY - lt1.clientY)
-        if (oldDist > 0) {
-          const factor  = newDist / oldDist
-          const rect    = svgEl.getBoundingClientRect()
-          const mx = ((t1.clientX + t2.clientX) / 2 - rect.left) / rect.width
-          const my = ((t1.clientY + t2.clientY) / 2 - rect.top)  / rect.height
-          const newZoom = Math.max(0.35, Math.min(6, zoom * factor))
-          const vbW = canvasWidth  / zoom
-          const vbH = canvasHeight / zoom
-          const svgX = panX + mx * vbW
-          const svgY = panY + my * vbH
-          panX = svgX - mx * (canvasWidth  / newZoom)
-          panY = svgY - my * (canvasHeight / newZoom)
-          zoom = newZoom
-        }
-        hasDragged = true
-        lastTouches = Array.from(e.touches).map(t => ({ clientX: t.clientX, clientY: t.clientY }))
-      }
-    }
-
-    const onTouchEnd = (e) => {
-      lastTouches = Array.from(e.touches).map(t => ({ clientX: t.clientX, clientY: t.clientY }))
-      if (e.touches.length === 0) isDragging = false
-    }
-
-    svgEl.addEventListener('wheel',        onWheel,      { passive: false })
-    svgEl.addEventListener('touchstart',   onTouchStart, { passive: false })
-    svgEl.addEventListener('touchmove',    onTouchMove,  { passive: false })
-    svgEl.addEventListener('touchend',     onTouchEnd,   { passive: false })
-    svgEl.addEventListener('touchcancel',  onTouchEnd,   { passive: false })
-    return () => {
-      svgEl.removeEventListener('wheel',       onWheel)
-      svgEl.removeEventListener('touchstart',  onTouchStart)
-      svgEl.removeEventListener('touchmove',   onTouchMove)
-      svgEl.removeEventListener('touchend',    onTouchEnd)
-      svgEl.removeEventListener('touchcancel', onTouchEnd)
-    }
+    svg.addEventListener('wheel', onWheel, { passive: false })
+    return () => svg.removeEventListener('wheel', onWheel)
   })
+
+  // On a phone the diagram is wider than the screen: start at the centre table
+  $effect(() => {
+    if (scrollEl && canvasWidth) scrollEl.scrollLeft = (scrollEl.scrollWidth - scrollEl.clientWidth) / 2
+  })
+
+  /** Zoom around a point of the picture, given as a share of its width and height. */
+  function zoomTo(wanted, shareX = 0.5, shareY = 0.5) {
+    const next = Math.max(0.35, Math.min(6, wanted))
+    panX += shareX * canvasWidth * (1 / zoom - 1 / next)
+    panY += shareY * canvasHeight * (1 / zoom - 1 / next)
+    zoom = next
+  }
 
   function startDrag(e) {
     if (e.button !== 0) return
@@ -139,8 +79,6 @@
     if (href) goto(href)
   }
   function resetView() { zoom = 1; panX = 0; panY = 0 }
-  function zoomIn()    { zoom = Math.min(6,    zoom * 1.3) }
-  function zoomOut()   { zoom = Math.max(0.35, zoom / 1.3) }
 
   // ── Layout constants ────────────────────────────────────────────────────────
 
@@ -156,11 +94,6 @@
   const MIN_ORBIT_RADIUS = 200
 
   // ── Derived graph data ─────────────────────────────────────────────────────
-
-  function isDocumentedFk(table, field, target) {
-    const def = tableDefs[table]?.fields?.find((f) => f.name.toLowerCase() === field.toLowerCase())
-    return def?.fkTarget?.split('.')[0] === target
-  }
 
   let edges = $derived(joinEdges(relations, isDocumentedFk))
 
@@ -230,7 +163,7 @@
 
   /** Truncates a string with an ellipsis if it exceeds `max` characters.
    * @param {string} text @param {number} [max] @returns {string} */
-  function truncate(text, max = 17) {
+  function truncate(text, max = 16) {
     return text.length <= max ? text : text.slice(0, max - 1) + '…'
   }
 
@@ -260,21 +193,21 @@
 </script>
 
 {#if satellites.length === 0}
-  <p class="mini" style="padding: 6px 0; color: var(--clr-text-faint);">
+  <p class="mini">
     No relation data mapped yet for this table.
   </p>
 {:else}
   <div class="graph-wrap">
     <div class="graph-zoom-controls">
-      <button class="graph-zoom-btn" onclick={zoomIn}  title="Zoom in">+</button>
-      <button class="graph-zoom-btn" onclick={zoomOut} title="Zoom out">−</button>
-      <button class="graph-zoom-btn" onclick={resetView} title="Reset view" style="font-size:11px; width:auto; padding:0 7px;">⟳</button>
+      <button class="graph-zoom-btn" onclick={() => zoomTo(zoom * 1.3)} title="Zoom in" aria-label="Zoom in">+</button>
+      <button class="graph-zoom-btn" onclick={() => zoomTo(zoom / 1.3)} title="Zoom out" aria-label="Zoom out">−</button>
+      <button class="graph-zoom-btn" onclick={resetView} title="Reset view" aria-label="Reset view" >⟳</button>
     </div>
+    <div class="scroll" bind:this={scrollEl}>
     <svg
       bind:this={svgEl}
       viewBox="{panX} {panY} {canvasWidth / zoom} {canvasHeight / zoom}"
-      width="100%"
-      style="max-height: 500px; display: block; cursor: {isDragging ? 'grabbing' : 'grab'}; touch-action: none;"
+      style="--w: {canvasWidth}px; cursor: {isDragging ? 'grabbing' : 'grab'};"
       role="img"
       aria-label="Table relation graph for {tableName}"
       onmousedown={startDrag}
@@ -355,7 +288,7 @@
           dominant-baseline="central"
           fill="var(--clr-text)"
           font-size="10.5"
-          font-family="'Cascadia Code', 'Fira Code', monospace"
+          font-family="var(--mono)"
           pointer-events="none">{label}</text>
       {/if}
 
@@ -374,20 +307,20 @@
           onmouseleave={() => (hoveredNode = null)}
           onfocus={() => (focusedNode = satelliteName)}
           onblur={() => (focusedNode = null)}
-          onkeydown={(e) => e.key === 'Enter' && openTable(satelliteName)}
+          onkeydown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openTable(satelliteName) } }}
         >
           <title>{satelliteName}</title>
           <rect
             width={SATELLITE_NODE_W} height={SATELLITE_NODE_H} rx="6"
-            style="fill: {isHovered ? 'var(--clr-node-sat-hover)' : 'var(--clr-surface)'}; stroke: {isHovered ? 'var(--clr-node-sat-hover-bd)' : 'var(--clr-node-sat-bd)'};"
+            style="fill: {isHovered ? 'var(--clr-node-sat-hover)' : 'var(--clr-bg)'}; stroke: {isHovered ? 'var(--clr-node-sat-hover-bd)' : 'var(--clr-node-sat-bd)'};"
             stroke-width="1"
           />
           <text
             x={SATELLITE_NODE_W / 2} y={SATELLITE_NODE_H / 2 + 5}
             text-anchor="middle"
-            style="fill: {isHovered ? 'var(--clr-blue-strong)' : 'var(--clr-blue)'};"
-            font-size="11.5" font-weight="600"
-            font-family="'0xProto', 'Cascadia Code', 'Fira Code', monospace"
+            style="fill: var(--clr-text);"
+            font-size="12"
+            font-family="var(--mono)"
             pointer-events="none">{truncate(satelliteName)}</text>
         </g>
       {/each}
@@ -405,25 +338,20 @@
         <text
           x={CENTER_NODE_W / 2} y={CENTER_NODE_H / 2 + 5}
           text-anchor="middle"
-          style="fill: var(--clr-green);"
-          font-size="13" font-weight="700"
-          font-family="'0xProto', 'Cascadia Code', 'Fira Code', monospace"
+          style="fill: var(--clr-bg);"
+          font-size="13.5"
+          font-family="var(--mono)"
           pointer-events="none">{truncate(tableName, 19)}</text>
       </g>
-
-      <!-- ── Legend ── -->
-      <g transform="translate(14, {canvasHeight - 98})">
-        <line x1="0" y1="7" x2="24" y2="7" style="stroke: var(--clr-edge-out-h);" stroke-width="1.5" marker-end="url(#arr-b)" />
-        <text x="30" y="11" fill="var(--clr-text-faint)" font-size="10" font-family="sans-serif">outgoing FK</text>
-        <line x1="0" y1="25" x2="24" y2="25" style="stroke: var(--clr-edge-in-h);" stroke-width="1.5" marker-end="url(#arr-g)" />
-        <text x="30" y="29" fill="var(--clr-text-faint)" font-size="10" font-family="sans-serif">incoming FK</text>
-        <line x1="0" y1="43" x2="24" y2="43" style="stroke: var(--clr-text-faint);" stroke-width="1" stroke-dasharray="4 3" />
-        <text x="30" y="47" fill="var(--clr-text-faint)" font-size="10" font-family="sans-serif">from the public FK dataset</text>
-        <line x1="0" y1="61" x2="24" y2="61" style="stroke: var(--clr-text-faint);" stroke-width="1" />
-        <text x="30" y="65" fill="var(--clr-text-faint)" font-size="10" font-family="sans-serif">no arrow: direction not documented</text>
-        <text x="0" y="84" fill="var(--clr-text-faint)" font-size="9.5" font-family="sans-serif">Hover a table for its lines · hover a line for FK fields · click a table to open it</text>
-      </g>
     </svg>
+    </div>
+    <ul class="key">
+      <li><i style="--c: var(--clr-edge-out-h)"></i>Points to</li>
+      <li><i style="--c: var(--clr-edge-in-h)"></i>Is pointed to by</li>
+      <li><i class="dashed"></i>From the database schema</li>
+      <li><i></i>No arrow: direction not documented</li>
+      <li class="hint">Click a table to open it. Rest on a line to see its fields.</li>
+    </ul>
   </div>
 {/if}
 
@@ -432,8 +360,50 @@
     position: relative;
     background: var(--clr-surface);
     border: 1px solid var(--clr-border);
-    border-radius: var(--r-md, 10px);
+    border-radius: 8px;
     overflow: hidden;
+  }
+
+  .scroll {
+    overflow-x: auto;
+  }
+  svg {
+    display: block;
+    width: 100%;
+    max-height: 620px;
+  }
+  .key {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 24px;
+    padding: 12px 16px;
+    border-top: 1px solid var(--clr-border-subtle);
+    color: var(--clr-text-muted);
+    font-size: 14px;
+    list-style: none;
+  }
+  .key li {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+  }
+  .key i {
+    width: 24px;
+    border-top: 2px solid var(--c, var(--clr-text-faint));
+  }
+  .key .dashed {
+    border-top-style: dashed;
+  }
+  @media (max-width: 720px) {
+    svg {
+      width: calc(var(--w) * 0.95);
+      max-height: none;
+    }
+  }
+  @media (hover: none) {
+    .hint {
+      display: none !important;
+    }
   }
 
   .graph-zoom-controls {
@@ -446,14 +416,14 @@
   }
 
   .graph-zoom-btn {
-    width: 26px;
-    height: 26px;
+    width: 36px;
+    height: 36px;
     display: flex;
     align-items: center;
     justify-content: center;
     background: var(--clr-surface-raised);
     border: 1px solid var(--clr-border);
-    border-radius: var(--r-sm, 6px);
+    border-radius: var(--r);
     color: var(--clr-text-muted);
     font-size: 15px;
     cursor: pointer;
@@ -461,6 +431,13 @@
     line-height: 1;
     transition: border-color 0.1s, color 0.1s;
     user-select: none;
+  }
+
+  @media (max-width: 720px) {
+    .graph-zoom-btn {
+      width: 44px;
+      height: 44px;
+    }
   }
 
   .graph-zoom-btn:hover {

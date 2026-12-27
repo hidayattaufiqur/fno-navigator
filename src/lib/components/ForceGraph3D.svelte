@@ -607,7 +607,7 @@
 <style>
   .fg3d-container {
     position: relative;
-    border-radius: var(--r-lg, 8px);
+    border-radius: 8px;
     background: transparent;
     overflow: hidden;
     cursor: grab;
@@ -633,8 +633,8 @@
     gap: 6px;
   }
   .zoom-btn {
-    width: 32px;
-    height: 32px;
+    width: 36px;
+    height: 36px;
     display: grid;
     place-items: center;
     font: inherit;
@@ -643,12 +643,18 @@
     color: var(--clr-text-muted, #8ba8d8);
     background: var(--toolbar-bg, rgba(13, 17, 23, 0.55));
     border: 1px solid var(--toolbar-bd, rgba(120, 160, 220, 0.25));
-    border-radius: var(--r-sm, 6px);
+    border-radius: var(--r);
     cursor: pointer;
     user-select: none;
     -webkit-user-select: none;
     touch-action: manipulation;
     padding: 0;
+  }
+  @media (max-width: 720px) {
+    .zoom-btn {
+      width: 44px;
+      height: 44px;
+    }
   }
   .zoom-btn:hover { color: var(--clr-text, #dbe7ff); border-color: var(--clr-border-accent, #5a94e8); }
   .zoom-btn:active { transform: scale(0.94); }
@@ -658,7 +664,7 @@
     display: grid;
     place-items: center;
     color: var(--clr-text-muted);
-    font-size: 12px;
+    font-size: 14px;
     padding: 16px;
     z-index: 3;
     background: rgba(0, 0, 0, 0.25);
@@ -682,10 +688,10 @@
     padding: 8px 10px;
     background: var(--clr-label-bg);
     border: 1px solid var(--clr-label-bd);
-    border-radius: var(--r-md);
+    border-radius: var(--r);
     color: var(--clr-text);
     font-family: inherit;
-    font-size: 11.5px;
+    font-size: 14px;
     pointer-events: auto;
     box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
   }
@@ -696,21 +702,21 @@
     justify-content: space-between;
     white-space: nowrap;
   }
-  .sg-tip-row code { font-family: inherit; color: var(--clr-text); }
+  .sg-tip-row code { font-family: var(--mono); color: var(--clr-text); }
   .sg-copy {
     background: none;
     border: 1px solid var(--clr-border-subtle);
-    border-radius: var(--r-sm);
+    border-radius: var(--r);
     color: var(--clr-text-muted);
     cursor: pointer;
     font: inherit;
-    font-size: 10.5px;
+    font-size: 13px;
     padding: 1px 6px;
   }
   .sg-copy:hover { color: var(--clr-text); border-color: var(--clr-border-accent); }
   .sg-tip-chips { display: flex; gap: 6px; margin-top: 6px; }
   .sg-chip {
-    font-size: 10px;
+    font-size: 13px;
     padding: 1px 7px;
     border-radius: 6px;
     border: 1px solid var(--clr-border-subtle);
@@ -718,13 +724,6 @@
   }
   .sg-chip-plumbing { color: var(--clr-text-faint); border-style: dashed; }
 
-  /* ── Light theme: component chrome must flip to light glass ───────────────
-     --toolbar-bg is defined globally (app.css), so .zoom-btn inherits the
-     solid surface token in both themes. Light = solid, no glass (DESIGN.md
-     rule 9). */
-  :global(html.light) .fg3d-container {
-    /* solid light surfaces; tokens switch in html.light */
-  }
   :global(html.light) .mini {
     background: rgba(246, 248, 250, 0.55);
   }
