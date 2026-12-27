@@ -51,3 +51,6 @@ jobs:
 
       - name: Content validation (no empty entries, README counts match the data)
         run: node tests/validate-content.mjs
+
+      - name: Relation graph joins and order
+        run: node tests/relation-graph.mjs
