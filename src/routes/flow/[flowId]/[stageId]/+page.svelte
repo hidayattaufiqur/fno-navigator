@@ -38,7 +38,7 @@
   $: edgeSet = new Set((flow.edges ?? []).map((e) => `${e.from}>${e.to}`))
 
   let pipelineEl
-  $: if (pipelineEl && stage) centreActiveStage(pipelineEl)
+  $: if (pipelineEl && stage && filteredStages) centreActiveStage(pipelineEl)
   async function centreActiveStage(strip) {
     await tick()
     const active = strip.querySelector('[aria-current="page"]')
@@ -156,6 +156,94 @@
 </nav>
 
 <div class="stage-content">
+  <!-- ── Right: Process context ── -->
+  <aside class="stage-aside">
+    <div class="aside-card">
+      <div class="card-label">D365FO Navigation</div>
+      {#if stage.menuPaths.length}
+        <ul>
+          {#each stage.menuPaths as menuPath}
+            <li class="mini">{menuPath}</li>
+          {/each}
+        </ul>
+      {:else}
+        <p class="mini" style="margin-top:6px;">—</p>
+      {/if}
+    </div>
+
+    {#if stage.prerequisites.length}
+      <div class="aside-card">
+        <div class="card-label">Prerequisites</div>
+        <ul>
+          {#each stage.prerequisites as prerequisite}
+            <li class="mini">{prerequisite}</li>
+          {/each}
+        </ul>
+      </div>
+    {/if}
+
+    {#if stage.pitfalls.length}
+      <div class="aside-card aside-pitfalls">
+        <div class="card-label">⚠ Common Pitfalls</div>
+        <ul>
+          {#each stage.pitfalls as pitfall}
+            <li class="mini">{pitfall}</li>
+          {/each}
+        </ul>
+      </div>
+    {/if}
+
+    {#if stage.impact && (stage.impact.creates?.length || stage.impact.doesNot?.length)}
+      <div class="aside-card aside-impact">
+        <div class="card-label">Posting Impact</div>
+        {#if stage.impact.creates?.length}
+          <div class="impact-row">
+            <span class="impact-key impact-creates">Creates</span>
+            <ul>
+              {#each stage.impact.creates as tableName}
+                <li class="mini"><a href="/tables/{tableName}" class="impact-table">{tableName}</a></li>
+              {/each}
+            </ul>
+          </div>
+        {/if}
+        {#if stage.impact.doesNot?.length}
+          <div class="impact-row">
+            <span class="impact-key impact-doesnot">Does not create</span>
+            <ul>
+              {#each stage.impact.doesNot as tableName}
+                <li class="mini"><a href="/tables/{tableName}" class="impact-table">{tableName}</a></li>
+              {/each}
+            </ul>
+          </div>
+        {/if}
+      </div>
+    {/if}
+
+    {#if stage.docs.length}
+      <div class="aside-card">
+        <div class="card-label">Learn More</div>
+        <ul>
+          {#each stage.docs as docLink}
+            <li>
+              <a href={docLink.url} target="_blank" rel="noreferrer" class="mini">{docLink.title} ↗</a>
+            </li>
+          {/each}
+        </ul>
+      </div>
+    {/if}
+
+    {#if stage.approvals?.length}
+      <div class="aside-card">
+        <div class="card-label">Approvals</div>
+        <ul>
+          {#each stage.approvals as approval}
+            <li class="mini">{approval}</li>
+          {/each}
+        </ul>
+      </div>
+    {/if}
+  </aside>
+
   <!-- ── Left: Technical reference ── -->
   <div class="stage-main">
     {#if stageRelations.length || newSchemaEdges.length}
@@ -245,94 +333,6 @@
       </div>
     {/if}
   </div>
-
-  <!-- ── Right: Process context ── -->
-  <aside class="stage-aside">
-    <div class="aside-card">
-      <div class="card-label">D365FO Navigation</div>
-      {#if stage.menuPaths.length}
-        <ul>
-          {#each stage.menuPaths as menuPath}
-            <li class="mini">{menuPath}</li>
-          {/each}
-        </ul>
-      {:else}
-        <p class="mini" style="margin-top:6px;">—</p>
-      {/if}
-    </div>
-
-    {#if stage.prerequisites.length}
-      <div class="aside-card">
-        <div class="card-label">Prerequisites</div>
-        <ul>
-          {#each stage.prerequisites as prerequisite}
-            <li class="mini">{prerequisite}</li>
-          {/each}
-        </ul>
-      </div>
-    {/if}
-
-    {#if stage.pitfalls.length}
-      <div class="aside-card aside-pitfalls">
-        <div class="card-label">⚠ Common Pitfalls</div>
-        <ul>
-          {#each stage.pitfalls as pitfall}
-            <li class="mini">{pitfall}</li>
-          {/each}
-        </ul>
-      </div>
-    {/if}
-
-    {#if stage.impact && (stage.impact.creates?.length || stage.impact.doesNot?.length)}
-      <div class="aside-card aside-impact">
-        <div class="card-label">Posting Impact</div>
-        {#if stage.impact.creates?.length}
-          <div class="impact-row">
-            <span class="impact-key impact-creates">Creates</span>
-            <ul>
-              {#each stage.impact.creates as tableName}
-                <li class="mini"><a href="/tables/{tableName}" class="impact-table">{tableName}</a></li>
-              {/each}
-            </ul>
-          </div>
-        {/if}
-        {#if stage.impact.doesNot?.length}
-          <div class="impact-row">
-            <span class="impact-key impact-doesnot">Does not create</span>
-            <ul>
-              {#each stage.impact.doesNot as tableName}
-                <li class="mini"><a href="/tables/{tableName}" class="impact-table">{tableName}</a></li>
-              {/each}
-            </ul>
-          </div>
-        {/if}
-      </div>
-    {/if}
-
-    {#if stage.docs.length}
-      <div class="aside-card">
-        <div class="card-label">Learn More</div>
-        <ul>
-          {#each stage.docs as docLink}
-            <li>
-              <a href={docLink.url} target="_blank" rel="noreferrer" class="mini">{docLink.title} ↗</a>
-            </li>
-          {/each}
-        </ul>
-      </div>
-    {/if}
-
-    {#if stage.approvals?.length}
-      <div class="aside-card">
-        <div class="card-label">Approvals</div>
-        <ul>
-          {#each stage.approvals as approval}
-            <li class="mini">{approval}</li>
-          {/each}
-        </ul>
-      </div>
-    {/if}
-  </aside>
 </div>
 
 <style>

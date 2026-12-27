@@ -1426,6 +1426,7 @@ a.node.active {
   align-items: start;
 }
 .stage-main {
+  grid-column: 1;
   display: flex;
   flex-direction: column;
   gap: 22px;
@@ -1444,6 +1445,7 @@ a.node.active {
   margin: 0;
 }
 .stage-aside {
+  grid-area: 1 / 2;
   display: flex;
   flex-direction: column;
   gap: 10px;
@@ -1617,7 +1619,7 @@ a.node.active {
     grid-template-columns: minmax(0, 1fr);
   }
   .stage-aside {
-    order: -1;
+    grid-area: auto;
     position: static;
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
