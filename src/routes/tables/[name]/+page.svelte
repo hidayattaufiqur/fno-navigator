@@ -357,6 +357,17 @@
   let schemaOutgoingPage = 1
   let schemaIncomingPage = 1
   let schemaUndirectedPage = 1
+
+  // the component stays mounted from table to table
+  let shownTable = ''
+  $: if (data.name !== shownTable) {
+    shownTable = data.name
+    fieldPage = methodPage = outgoingPage = incomingPage = 1
+    schemaOutgoingPage = schemaIncomingPage = schemaUndirectedPage = 1
+    methodSearch = ''
+    methodCategory = 'all'
+    activeSection = 'keyfields'
+  }
   $: sortedOutgoing = sortRels(outgoing, relSortKey, relSortDir)
   $: sortedIncoming = sortRels(incoming, relSortKey, relSortDir)
   $: sortedSchemaOutgoing = sortRels(schemaOutgoing, relSortKey, relSortDir)
