@@ -374,12 +374,12 @@ export const flows: Flow[] = [
           'Posting profile missing for the customer group — invoice post will error',
           'Sales tax group / item tax group mismatch produces wrong tax amount',
           'CustInvoiceTable/CustInvoiceLine are pending free-text invoice records; CustInvoiceJour/CustInvoiceTrans are posted invoice records. Free-text invoices are not sourced from SalesTable/SalesLine',
+          'Posting an invoice can also settle it: automatic settlement against an open credit writes CustSettlement, and a method of payment that pays on invoice also writes BankAccountTrans',
         ],
         prerequisites: ['Customer posting profiles', 'Sales tax codes and groups'],
         tables: ['CustInvoiceJour', 'CustInvoiceTrans', 'CustInvoiceTable', 'CustInvoiceLine', 'CustTrans', 'TaxTrans', 'GeneralJournalEntry', 'GeneralJournalAccountEntry', 'SubledgerVoucherGeneralJournalEntry', 'SpecTrans', 'TaxTable', 'TaxGroupHeading', 'TaxItemGroupHeading'],
         impact: {
           creates: ['CustInvoiceJour', 'CustInvoiceTrans', 'CustTrans', 'TaxTrans', 'SubledgerVoucherGeneralJournalEntry', 'GeneralJournalEntry', 'GeneralJournalAccountEntry'],
-          doesNot: ['CustSettlement', 'BankAccountTrans', 'VendTrans'],
         },
         relations: [
           {
@@ -480,7 +480,7 @@ export const flows: Flow[] = [
         tables: ['SalesTable', 'SalesLine', 'ReturnReasonCode', 'CustInvoiceJour', 'CustInvoiceTrans', 'CustTrans', 'CustSettlement', 'InventTrans', 'CustPackingSlipJour', 'CustPackingSlipTrans', 'InventTransPosting', 'ReturnDispositionCode'],
         impact: {
           creates: ['SalesTable', 'SalesLine', 'CustInvoiceJour', 'CustInvoiceTrans', 'CustTrans', 'InventTrans', 'CustPackingSlipJour', 'CustPackingSlipTrans'],
-          doesNot: ['CustSettlement', 'VendTrans'],
+          doesNot: ['VendTrans'],
         },
         relations: [
           {
@@ -527,12 +527,13 @@ export const flows: Flow[] = [
           'Auto-settlement not enabled in AR parameters — payment posts but invoice stays open',
           'Bank reconciliation timing: payment posted but not yet matched on bank statement',
           'Open-item state lives in CustTransOpen, not on CustTrans — CustTrans has Closed, there is no Open field',
+          'A payment can write TaxTrans too: when a cash discount lowers the sales tax, or when it settles a taxed prepayment',
         ],
         prerequisites: ['Bank account (BankAccountTable)', 'Method of payment'],
         tables: ['CustTrans', 'CustTransOpen', 'CustSettlement', 'SpecTrans', 'LedgerJournalTable', 'LedgerJournalTrans', 'BankAccountTable', 'BankAccountTrans', 'CashDisc', 'SubledgerVoucherGeneralJournalEntry', 'GeneralJournalEntry'],
         impact: {
           creates: ['LedgerJournalTable', 'LedgerJournalTrans', 'SpecTrans', 'CustTrans', 'CustSettlement', 'BankAccountTrans', 'SubledgerVoucherGeneralJournalEntry', 'GeneralJournalEntry'],
-          doesNot: ['CustInvoiceJour', 'TaxTrans'],
+          doesNot: ['CustInvoiceJour'],
         },
         relations: [
           {
@@ -670,12 +671,13 @@ export const flows: Flow[] = [
         ],
         pitfalls: ['Financial dimensions missing', 'Catalog access not set',
           'PurchReqTableHistory stays empty after a plain save: rows arrive when a version is archived, during workflow approval or a change request',
+          'Approval can create the purchase order at once: it depends on the purchasing policy for requisitions',
         ],
         prerequisites: ['Vendors and products released', 'Financial dimensions'],
         tables: ['PurchReqTable', 'PurchReqLine', 'VendTable', 'DimensionAttributeValueCombination', 'PurchReqTableHistory'],
         impact: {
-          creates: ['PurchReqTable', 'PurchReqLine'],
-          doesNot: ['PurchTable', 'VendTrans', 'PurchReqTableHistory'],
+          creates: ['PurchReqTable', 'PurchReqLine', 'PurchReqTableHistory'],
+          doesNot: ['VendTrans'],
         },
         approvals: ['Requisition approval workflow']
       },
@@ -839,12 +841,13 @@ export const flows: Flow[] = [
           'VendInvoiceTrans.LineNum is a decimal LineNum, not the PO line number — match PO lines on PurchID + PurchaseLineLineNumber, and it is a field match, not a declared FK',
           'Active matching setup precedence is not documented here: confirm the effective policy in the target environment before diagnosing a failed match',
           'The amount still to pay is in VendTransOpen; VendTrans keeps the original invoice amount',
+          'Posting an invoice can also settle it: automatic settlement against an open credit writes VendSettlement, and a method of payment that pays on invoice also writes BankAccountTrans',
         ],
         prerequisites: ['Vendor posting profiles', 'Tax groups', 'Invoice matching policy and tolerances'],
         tables: ['VendInvoiceJour', 'VendInvoiceTrans', 'VendTrans', 'TaxTrans', 'SubledgerVoucherGeneralJournalEntry', 'GeneralJournalEntry', 'GeneralJournalAccountEntry', 'VendInvoiceInfoTable', 'VendInvoiceInfoLine', 'PurchTable', 'PurchLine', 'VendTable', 'VendItemMatchingPolicy', 'VendInvoiceMatching', 'VendParameters', 'VendTransOpen'],
         impact: {
           creates: ['VendInvoiceJour', 'VendInvoiceTrans', 'VendTrans', 'VendTransOpen', 'TaxTrans', 'SubledgerVoucherGeneralJournalEntry', 'GeneralJournalEntry', 'GeneralJournalAccountEntry'],
-          doesNot: ['VendPackingSlipJour', 'VendSettlement', 'BankAccountTrans'],
+          doesNot: ['VendPackingSlipJour'],
         },
         relations: [
           {
@@ -944,8 +947,7 @@ export const flows: Flow[] = [
         prerequisites: ['Original posted invoice or receipt', 'Return reason / disposition'],
         tables: ['PurchTable', 'PurchLine', 'VendPackingSlipJour', 'VendPackingSlipTrans', 'VendInvoiceJour', 'VendInvoiceTrans', 'VendTrans', 'VendSettlement'],
         impact: {
-          creates: ['PurchTable', 'PurchLine', 'VendPackingSlipJour', 'VendPackingSlipTrans', 'VendInvoiceJour', 'VendInvoiceTrans', 'VendTrans'],
-          doesNot: ['VendSettlement'],
+          creates: ['PurchTable', 'PurchLine', 'VendPackingSlipJour', 'VendPackingSlipTrans', 'VendInvoiceJour', 'VendInvoiceTrans', 'VendTrans', 'VendSettlement'],
         },
         relations: [
           {
@@ -1383,7 +1385,7 @@ export const flows: Flow[] = [
         tables: ['ProdCalcTrans', 'InventClosing', 'InventSettlement', 'InventTrans', 'SubledgerVoucherGeneralJournalEntry', 'GeneralJournalEntry', 'ProdTable', 'ProdJournalTable'],
         impact: {
           creates: ['InventClosing', 'InventSettlement', 'SubledgerVoucherGeneralJournalEntry', 'GeneralJournalEntry'],
-          doesNot: ['ProdJournalTable', 'ProdBOM', 'WHSWorkTable'],
+          doesNot: ['ProdJournalTable', 'WHSWorkTable'],
         },
         relations: [
           {
@@ -1916,13 +1918,13 @@ export const flows: Flow[] = [
         pitfalls: ['On-account setup missing', 'Retainage not configured',
           'A proposal is not an invoice: ProjInvoiceJour gets its row only when the proposal is posted',
           'Lines are split by transaction type (hours, expenses, items, on-account): a report on ProjInvoiceJour alone shows only headers',
-          'On-account lines need ProjOnAccTrans rows that exist already, for example from the quotation transfer or the contract; a proposal does not create them',
+          'On-account lines normally need ProjOnAccTrans rows that exist already, for example from the quotation transfer or the contract. Two cases create the rows with the proposal: billing rules on a fixed-price project, and customer retainers',
         ],
         prerequisites: ['On-account setup', 'Funding rules'],
         tables: ['ProjInvoiceTable', 'ProjInvoiceJour', 'ProjOnAccTrans', 'ProjProposalJour', 'ProjProposalEmpl', 'ProjProposalCost', 'ProjProposalItem', 'ProjProposalOnAcc', 'ProjInvoiceEmpl', 'ProjInvoiceCost', 'ProjInvoiceItem', 'ProjInvoiceOnAcc'],
         impact: {
           creates: ['ProjProposalJour', 'ProjProposalEmpl', 'ProjProposalCost', 'ProjProposalItem', 'ProjProposalOnAcc', 'ProjInvoiceJour', 'ProjInvoiceEmpl', 'ProjInvoiceCost', 'ProjInvoiceItem', 'ProjInvoiceOnAcc'],
-          doesNot: ['ProjOnAccTrans', 'ProjEmplTrans', 'ProjControlPeriodTrans'],
+          doesNot: ['ProjEmplTrans', 'ProjControlPeriodTrans'],
         },
         relations: [
           {
@@ -1975,13 +1977,13 @@ export const flows: Flow[] = [
         pitfalls: ['Allocation method wrong', 'Cost-and-revenue profile or completion method missing',
           'Create and calculate only fill ProjControlPeriodTable; ProjControlPeriodTrans and the ledger get rows when you post',
           'Posting does nothing for a revenue recognition project that is already eliminated',
-          'Posting adds a ProjRevenueTrans row for recognized revenue that does not belong to one hour, expense or item. The completed contract principle skips this',
+          'Posting adds a ProjRevenueTrans row for recognized revenue that does not belong to one hour, expense or item. The completed contract principle skips this. Accrued cost in the estimate adds a ProjCostTrans row',
         ],
         prerequisites: ['Cost-and-revenue profile', 'Completion method', 'Revenue recognition project linked to the project', 'Project group rules'],
         tables: ['ProjRevenueTrans', 'ProjCostTrans', 'SubledgerVoucherGeneralJournalEntry', 'ProjTable', 'ProjWIPTable', 'ProjControlPeriodTable', 'ProjControlPeriodTrans', 'GeneralJournalEntry'],
         impact: {
           creates: ['ProjControlPeriodTable', 'ProjControlPeriodTrans', 'ProjRevenueTrans', 'SubledgerVoucherGeneralJournalEntry', 'GeneralJournalEntry'],
-          doesNot: ['ProjCostTrans', 'ProjInvoiceJour'],
+          doesNot: ['ProjInvoiceJour'],
         },
         relations: [
           {
@@ -2161,13 +2163,12 @@ export const flows: Flow[] = [
         ],
         pitfalls: ['Pending-cancellation transactions block reconciliation', 'Unmatched transactions or statement-only entries leave a nonzero unreconciled balance', 'Reconciliation is cancelled or reversed out of chronological order',
           'Two features share the name: the older account reconciliation, and advanced bank reconciliation with imported statements (BankStmtISO* and BankReconciliation* tables)',
-          'Matching alone posts nothing. Only statement lines without a bank transaction, such as fees, create ledger entries, and they do so without a ledger journal',
+          'Matching alone posts nothing. Statement lines without a bank transaction, such as fees, get a new BankAccountTrans row and ledger entries, without a ledger journal. If the bank account clears bridged transactions automatically, reconciling also creates and posts a ledger journal for them',
         ],
         prerequisites: ['Bank account and bank statement details available', 'Bank transactions posted', 'Statement date and ending balance confirmed'],
         tables: ['BankAccountTable', 'BankAccountTrans', 'LedgerJournalTable', 'LedgerJournalTrans', 'BankReconciliationHeader', 'BankReconciliationMatching', 'BankStmtISOAccountStatement', 'BankStmtISOReportEntry'],
         impact: {
-          creates: ['BankReconciliationHeader', 'BankReconciliationMatching'],
-          doesNot: ['BankAccountTrans', 'LedgerJournalTable', 'LedgerJournalTrans'],
+          creates: ['BankReconciliationHeader', 'BankReconciliationMatching', 'BankAccountTrans'],
         },
         optional: true,
         relations: [
@@ -2274,12 +2275,13 @@ export const flows: Flow[] = [
         ],
         pitfalls: ['Source balances changed after consolidation and results were not rerun', 'Currency translation or account mapping is wrong', 'Intercompany elimination is assumed automatic or its journal is not reviewed and posted',
           'Running a consolidation again replaces the earlier result for those companies and period, it does not add to it',
+          'Consolidation itself uses no ledger journal; elimination rules selected in Consolidate online do create one',
         ],
         prerequisites: ['Source and consolidation legal entities configured', 'Fiscal periods and currency rates available', 'Main-account mapping configured where charts differ', 'Elimination company and rules configured when eliminations are required'],
         tables: ['LedgerConsolidateTemplate', 'LedgerConsolidateHist', 'MainAccount', 'ExchangeRate', 'GeneralJournalEntry', 'GeneralJournalAccountEntry', 'SubledgerVoucherGeneralJournalEntry'],
         impact: {
           creates: ['LedgerConsolidateHist', 'GeneralJournalEntry', 'GeneralJournalAccountEntry', 'SubledgerVoucherGeneralJournalEntry'],
-          doesNot: ['LedgerJournalTable', 'LedgerJournalTrans', 'LedgerConsolidateTemplate'],
+          doesNot: ['LedgerConsolidateTemplate'],
         },
         relations: [
           {
@@ -2327,12 +2329,12 @@ export const flows: Flow[] = [
           }
         ],
         pitfalls: ['Putting a period on hold before required postings finish', 'Permanently closing a period while later adjustments may still be needed', 'Treating task completion in the workspace as equivalent to ledger-period status',
-          'Closing a period changes LedgerFiscalCalendarPeriod.Status and posts nothing',
+          'Closing a period changes LedgerFiscalCalendarPeriod.Status and posts nothing. A closing sheet, under Closing period adjustments, does post ledger entries',
         ],
         prerequisites: ['Required subledger and ledger postings reconciled', 'Period-end review completed', 'Ledger and fiscal-period scope confirmed'],
         tables: ['LedgerFiscalCalendarPeriod', 'FiscalCalendarPeriod', 'Ledger', 'GeneralJournalEntry', 'LedgerClosingSheet'],
         impact: {
-          doesNot: ['GeneralJournalEntry', 'GeneralJournalAccountEntry', 'LedgerFiscalCalendarPeriod'],
+          doesNot: ['LedgerFiscalCalendarPeriod'],
         },
         relations: [
           {
@@ -2416,8 +2418,7 @@ export const flows: Flow[] = [
         prerequisites: ['Worker/person setup', 'Employing legal entity', 'Position hierarchy setup'],
         tables: ['HcmWorker', 'HcmPosition', 'HcmEmployment', 'HcmPositionHierarchy', 'HcmPositionWorkerAssignment', 'HcmEmploymentEmployee', 'HcmEmploymentContractor', 'HcmEmploymentDetail'],
         impact: {
-          creates: ['HcmWorker', 'HcmEmployment', 'HcmEmploymentDetail', 'HcmPositionWorkerAssignment'],
-          doesNot: ['HcmPosition', 'HcmPositionHierarchy'],
+          creates: ['HcmWorker', 'HcmEmployment', 'HcmEmploymentDetail', 'HcmPositionWorkerAssignment', 'HcmPositionHierarchy'],
         },
         relations: [
           {
