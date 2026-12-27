@@ -37,9 +37,20 @@ for (const { flow, stage } of stages) {
   }
 }
 
+for (const { flow, stage } of stages) {
+  for (const table of stage.tables) {
+    if (!tableDefs[table]) fail(`${flow.id}/${stage.id}: ${table} has no page — add it to tableDefs`)
+  }
+}
+
 const fieldTypes = new Set(['String', 'Int', 'Int64', 'Real', 'Enum', 'Date', 'Time', 'UtcDateTime', 'Guid', 'Container'])
 for (const def of defs) {
+  const seen = new Set()
   for (const field of def.fields) {
+    if (seen.has(field.name)) {
+      fail(`${def.name}.${field.name}: listed twice — keep one row per field`)
+    }
+    seen.add(field.name)
     if (!fieldTypes.has(field.type)) {
       fail(`${def.name}.${field.name}: type '${field.type}' is not an X++ base type — use the FieldType list in flows.ts`)
     }
