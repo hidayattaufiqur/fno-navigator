@@ -1,62 +1,54 @@
 <script>
-  // SectionToggle.svelte — collapsible .detail-section wrapper (UX #5).
-  // Legacy Svelte idiom (no runes), zero deps. Default: expanded.
-  // Collapse state persists in localStorage under one key per table:
-  //   fno:tables:collapsed:{table} → comma-separated section ids
+  // Remembers per table which sections were folded or unfolded, in one key:
+  //   fno:tables:collapsed:{table} → comma-separated ids ("+id" = opened by hand)
   export let table = ''
   export let sectionId = ''
-  export let heading = '' // visible heading text (rendered by parent; aria-label for a11y)
-  export let onToggle = null // (collapsed) => void — lets the page react (TOC ▸ indicator)
+  export let heading = ''
+  export let startCollapsed = false
 
-  let collapsed = false
-  const storageKey = () => `fno:tables:collapsed:${table}`
+  let collapsed = startCollapsed
+  $: mark = startCollapsed ? `+${sectionId}` : sectionId
+  $: storageKey = `fno:tables:collapsed:${table}`
 
-  function readStored() {
+  function stored(key) {
     try {
-      const raw = localStorage.getItem(storageKey())
-      return (raw ?? '').split(',').filter(Boolean).includes(sectionId)
-    } catch { return false }
+      return (localStorage.getItem(key) ?? '').split(',').filter(Boolean)
+    } catch {
+      return [] // storage blocked: sections just start in their default state
+    }
   }
 
-  function writeStored() {
+  $: collapsed = stored(storageKey).includes(mark) !== startCollapsed
+
+  function set(next) {
+    collapsed = next
+    const others = stored(storageKey).filter((id) => id !== mark)
+    const ids = collapsed === startCollapsed ? others : [...others, mark]
     try {
-      const raw = (localStorage.getItem(storageKey()) ?? '').split(',').filter(Boolean)
-      const next = collapsed ? [...raw.filter((s) => s !== sectionId), sectionId] : raw.filter((s) => s !== sectionId)
-      if (next.length) localStorage.setItem(storageKey(), next.join(','))
-      else localStorage.removeItem(storageKey())
-    } catch { /* private mode etc — collapse just won't persist */ }
+      if (ids.length) localStorage.setItem(storageKey, ids.join(','))
+      else localStorage.removeItem(storageKey)
+    } catch {
+      // storage blocked: the fold still works, it is just not remembered
+    }
   }
 
-  $: if (typeof localStorage !== 'undefined') collapsed = readStored()
-
-  function toggle() {
-    collapsed = !collapsed
-    writeStored()
-    if (onToggle) onToggle(collapsed)
-  }
-
-  /** Expand (used by TOC jump to the Graph section) + focus the heading. */
   export function expand() {
-    if (collapsed) { collapsed = false; writeStored(); if (onToggle) onToggle(false) }
+    if (collapsed) set(false)
   }
 </script>
 
-<section class="detail-section" class:collapsed={collapsed} id={`section-${sectionId}`}>
-  <div class="section-heading">
+<section class="detail-section" id={`section-${sectionId}`}>
+  <h2>
     <button
       type="button"
-      class="section-toggle"
-      class:open={!collapsed}
       aria-expanded={!collapsed}
       aria-controls={`${sectionId}-body`}
-      on:click={toggle}
-      title={collapsed ? `Expand ${heading}` : `Collapse ${heading}`}
+      on:click={() => set(!collapsed)}
     >
-      <span class="chev" aria-hidden="true">{collapsed ? '▸' : '▾'}</span>
-      <span class="section-title">{heading}</span>
+      <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M3 5.5 8 10.5 13 5.5" /></svg>
+      {heading}
     </button>
-    <slot name="docs"></slot>
-  </div>
+  </h2>
   {#if !collapsed}
     <div id={`${sectionId}-body`} class="section-body">
       <slot></slot>
@@ -65,36 +57,39 @@
 </section>
 
 <style>
-  .section-toggle {
-    display: inline-flex;
+  section {
+    padding: 18px 0 30px;
+    border-top: 1px solid var(--clr-border-subtle);
+  }
+  button {
+    display: flex;
     align-items: center;
-    gap: 7px;
-    background: transparent;
-    border: none;
-    padding: 8px 10px;
-    margin: 0;
+    gap: 10px;
+    width: 100%;
+    min-height: 44px;
+    padding: 0;
+    border: 0;
+    background: none;
     font: inherit;
-    font-size: 12px;
-    text-transform: uppercase;
-    letter-spacing: 0.06em;
-    color: var(--clr-text-muted);
-    cursor: pointer;
+    letter-spacing: inherit;
     text-align: left;
-    min-height: 32px;
-    border-radius: var(--r-sm, 6px);
   }
-  @media (max-width: 700px) {
-    .section-toggle { min-height: 44px; }
+  button:hover {
+    text-decoration: underline;
+    text-decoration-thickness: 2px;
+    text-underline-offset: 4px;
   }
-  .section-toggle:hover { color: var(--clr-text); background: var(--clr-surface-raised); }
-  .section-toggle:focus-visible { outline: 2px solid var(--clr-blue); outline-offset: 3px; border-radius: var(--r-sm, 6px); }
-  .chev {
-    display: inline-block;
-    width: 14px;
+  svg {
     flex: none;
-    color: var(--clr-text-muted);
-    transition: transform 0.15s ease;
+    fill: none;
+    stroke: var(--clr-text-muted);
+    stroke-width: 2;
+    transition: rotate 0.15s;
   }
-  .section-toggle.open .chev { transform: rotate(0deg); }
-  .section-title { color: inherit; }
+  button[aria-expanded='false'] svg {
+    rotate: -90deg;
+  }
+  .section-body {
+    margin-top: 10px;
+  }
 </style>

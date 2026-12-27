@@ -10,8 +10,11 @@
   import { getSpecificityMap, loadSpecificity } from '$lib/stores/specificity'
   import { COMMON_METHODS, METHOD_CATEGORIES } from '$lib/data/tableMethods'
   import ForceGraph3D from '$lib/components/ForceGraph3D.svelte'
+  import CodeName from '$lib/components/CodeName.svelte'
   import ScrollTop from '$lib/components/ScrollTop.svelte'
   import { mergeStructuredEdges } from '$lib/graph/selectSlice'
+  import { schemaOnlyJoins } from '$lib/graph/joinEdges'
+  import { isDocumentedFk } from '$lib/graph/documentedFk'
   import { graphState, CANONICAL_MODULES, toggleModule, setAllModules, setShowPlumbing, hydrateFromParams } from '$lib/stores/graphState'
   import { goto } from '$app/navigation'
   import { syncGraphUrl } from '$lib/graphUrl'
@@ -29,17 +32,23 @@
   // ── Schema FK enrichment (loaded lazily, non-blocking) ─────────────────────
   onMount(() => { loadFkMap(); loadSpecificity() })
 
-  // SVG (List tab) keeps the 24-neighbour orbit contract; Sigma (Graph tab)
+  // The diagram stays readable up to 24 tables from the schema; the 3D graph
   // uses the Q4 40 cap. Both filtered to known tables.
-  $: schemaEdges = $fkLoadState === 'ready'
-    ? getSchemaEdgesForTable(data.name, knownTables, 24)
+  const DIAGRAM_TABLES = 24
+  $: allSchemaEdges = $fkLoadState === 'ready'
+    ? getSchemaEdgesForTable(data.name, knownTables, Infinity)
     : []
+  $: neighbourOf = (edge) => (edge.from === data.name ? edge.to : edge.from)
+  $: schemaNeighbours = [...new Set(allSchemaEdges.map(neighbourOf))]
+  $: drawnNeighbours = new Set(schemaNeighbours.slice(0, DIAGRAM_TABLES))
+  $: schemaEdges = allSchemaEdges.filter((edge) => drawnNeighbours.has(neighbourOf(edge)))
   $: sigmaSchemaEdges = $fkLoadState === 'ready'
     ? getSchemaEdgesForTable(data.name, knownTables, 40)
     : []
 
   // Remove schema edges that duplicate a hand-written relation (same from+to pair)
   $: manualEdgePairs = new Set(data.relationsUsing.map((r) => `${r.from}|${r.to}`))
+  $: schemaList = schemaOnlyJoins(allSchemaEdges, data.relationsUsing, isDocumentedFk)
   $: dedupedSchemaEdges = schemaEdges.filter((e) => !manualEdgePairs.has(`${e.from}|${e.to}`))
   $: dedupedSigmaSchemaEdges = sigmaSchemaEdges.filter((e) => !manualEdgePairs.has(`${e.from}|${e.to}`))
 
@@ -74,8 +83,11 @@
   onMount(() => {
     hydrateTab()
     window.addEventListener('popstate', onPopState)
-    initSpy()
-    return () => window.removeEventListener('popstate', onPopState)
+    const stopSpy = initSpy()
+    return () => {
+      stopSpy()
+      window.removeEventListener('popstate', onPopState)
+    }
   })
 
   // SvelteKit reuses this component across /tables/A → /tables/B (no remount),
@@ -146,7 +158,6 @@
 
   $: sigmaNodes = sigmaSlice?.nodes ?? []
   $: sigmaEdges = sigmaSlice?.mergedEdges ?? []
-  $: sigmaOverflow = (structuredNeighbourhood.length > 0 ? sigmaNodes.length : 0) > 40 ? Math.max(0, sigmaNodes.length - 40) : 0
 
   // Module pills (Q10): counts over the current Sigma slice.
   $: graphStateSnap = $graphState
@@ -166,78 +177,58 @@
   // OPPOSITE of the clicked tab. Replaced by syncUrl() + shared helper above
   // (explicit state args; see graphUrl.js). Deleted on 2026-08-27.
 
-  // ── Collapsible sections + pill TOC (UX #5) ──────────────────────────────
-  // Collapse state per table in localStorage (one key, comma-separated ids).
-  // Graph section toggle lives in SectionToggle.svelte; jump-to-graph also
-  // expands it when the user folded it (fold then jump).
-  let graphSection
+  // ── Section list in the rail ─────────────────────────────────────────────
+  $: tocItems = [
+    { id: 'keyfields', label: 'Fields', count: allFields.length },
+    { id: 'usedin', label: 'Used in stages', count: data.usedIn.length },
+    { id: 'relations', label: 'Relations', count: data.relationsUsing.length },
+    { id: 'graph', label: 'Relation graph', count: allEdges.length },
+    { id: 'schema', label: 'Foreign keys', count: schemaList.length },
+    { id: 'methods', label: 'Standard methods', count: COMMON_METHODS.length },
+  ].filter((item) => item.count)
 
-  function collapsedIds() {
-    try {
-      return (localStorage.getItem(`fno:tables:collapsed:${data.name}`) ?? '').split(',').filter(Boolean)
-    } catch { return [] }
-  }
-  // Reactive re-read: SectionToggle's onToggle callback bumps this so the TOC
-  // Graph pill ▸ indicator tracks the live fold state (localStorage alone is
-  // not reactive).
-  let collapseRev = 0
-  $: graphCollapsed = (collapseRev, collapsedIds().includes('graph'))
-  function onGraphToggle() { collapseRev += 1 }
-
-  const TOC_ITEMS = [
-    { id: 'keyfields', label: 'Key fields' },
-    { id: 'methods', label: 'Table Methods' },
-    { id: 'relations', label: 'Relations' },
-    { id: 'schema', label: 'Schema FK' },
-    { id: 'graph', label: 'Graph' },
-  ]
-
-  // ── TOC scroll-spy (UX #2 round 2) ──────────────────────────────────────
-  // Classic monotonic spy: on scroll, the active pill is the LAST section
-  // whose top has crossed a reference line just below the sticky TOC.
-  // (IntersectionObserver "topmost intersecting" flapped on the tall Graph
-  //  section mid-page; scroll+rect is stable and handles smooth-jump clicks.)
+  let sectionRefs = {}
   let activeSection = 'keyfields'
   let spyTicking = false
+  let jumping = false // the chosen entry stays marked while the page scrolls to it
 
+  // The active entry is the last section whose top passed a line under the top bar.
   function spy() {
-    if (spyTicking) return
+    if (spyTicking || jumping) return
     spyTicking = true
     requestAnimationFrame(() => {
       spyTicking = false
-      const ref = 120 // sections land at ~112-118 after a jump (scroll-margin 112); ref just below that so the spy agrees with the click target
-      let current = null
-      // Iterate in DOM order — the Graph section physically sits BETWEEN
-      // Methods and Relations in the markup, so TOC_ITEMS order would make
-      // Graph win once crossed (the original "only graph highlighted" bug).
-      const sections = document.querySelectorAll('.detail-section')
-      for (const el of sections) {
-        if (!el.id.startsWith('section-')) continue
-        if (el.getBoundingClientRect().top <= ref) current = el.id.replace('section-', '')
-      }
-      if (current && current !== activeSection) activeSection = current
+      const passed = [...document.querySelectorAll('.detail-section')].filter(
+        (el) => el.getBoundingClientRect().top <= 140
+      )
+      const atEnd = window.innerHeight + window.scrollY >= document.body.scrollHeight - 2
+      activeSection =
+        atEnd && window.scrollY > 0
+          ? tocItems.at(-1).id
+          : (passed.at(-1)?.id.replace('section-', '') ?? tocItems[0]?.id)
     })
   }
 
   function initSpy() {
-    if (typeof window === 'undefined') return
+    const settle = () => (jumping = false)
     window.addEventListener('scroll', spy, { passive: true })
+    window.addEventListener('scrollend', settle)
     spy()
+    return () => {
+      window.removeEventListener('scroll', spy)
+      window.removeEventListener('scrollend', settle)
+    }
   }
 
-  function reducedMotion() {
-    return typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches
-  }
-
-  function jumpTo(sectionId) {
-    const el = document.getElementById(`section-${sectionId}`)
-    if (!el) return
-    activeSection = sectionId // immediate pill feedback (click = explicit nav)
-    if (sectionId === 'graph' && graphSection) graphSection.expand()
-    // tick lets the expanded body render before we measure the target
-    tick().then(() => {
-      el.scrollIntoView({ behavior: reducedMotion() ? 'auto' : 'smooth', block: 'start' })
-    })
+  async function jumpTo(sectionId) {
+    sectionRefs[sectionId]?.expand()
+    await tick()
+    activeSection = sectionId
+    jumping = 'onscrollend' in window
+    const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    document
+      .getElementById(`section-${sectionId}`)
+      ?.scrollIntoView({ behavior: reduced ? 'auto' : 'smooth', block: 'start' })
   }
   function onSigmaNodeClick(e) {
     const t = e?.table ?? e?.node ?? e
@@ -247,10 +238,12 @@
   // ── Split by direction ─────────────────────────────────────────────────────
   $: outgoing = data.relationsUsing.filter((r) => r.from === data.name)
   $: incoming = data.relationsUsing.filter((r) => r.to === data.name)
-  $: schemaOutgoing = dedupedSchemaEdges.filter((e) => e.from === data.name)
-  $: schemaIncoming = dedupedSchemaEdges.filter((e) => e.to === data.name)
+  $: schemaOutgoing = schemaList.filter((e) => e.directed && e.from === data.name)
+  $: schemaIncoming = schemaList.filter((e) => e.directed && e.to === data.name)
+  $: schemaUndirected = schemaList.filter((e) => !e.directed)
 
   $: mod = canonicalModule(data.def?.module)
+  const moduleOfFlow = Object.fromEntries(flows.map((flow) => [flow.id, flow.module]))
 
   // ── Methods section state ──────────────────────────────────────────────────
   let methodSearch = ''
@@ -320,6 +313,7 @@
     description: (m) => m.description ?? '',
   }
   $: sortedMethods = sortedBy(filteredMethods, methodAccessors[methodSort.key], methodSort.dir)
+  $: methodPage = filteredMethods && 1
   $: shownMethods = slicePage(sortedMethods, methodPage, METHOD_PAGE_SIZE)
   function setMethodSort(key) {
     if (methodSort.key === key) {
@@ -332,6 +326,12 @@
 
   // ── Relations sort + pagination (applies to every direction group) ────────
   const REL_PAGE_SIZE = 50
+  const relSorts = [
+    ['from', 'From'],
+    ['to', 'To'],
+    ['fields', 'Join field'],
+    ['stage', 'Stage'],
+  ]
   let relSortKey = 'from'
   let relSortDir = 'asc'
   const relAccessors = {
@@ -356,6 +356,7 @@
   let incomingPage = 1
   let schemaOutgoingPage = 1
   let schemaIncomingPage = 1
+  let schemaUndirectedPage = 1
   $: sortedOutgoing = sortRels(outgoing, relSortKey, relSortDir)
   $: sortedIncoming = sortRels(incoming, relSortKey, relSortDir)
   $: sortedSchemaOutgoing = sortRels(schemaOutgoing, relSortKey, relSortDir)
@@ -363,6 +364,7 @@
   $: shownOutgoing = slicePage(sortedOutgoing, outgoingPage, REL_PAGE_SIZE)
   $: shownIncoming = slicePage(sortedIncoming, incomingPage, REL_PAGE_SIZE)
   $: shownSchemaOutgoing = slicePage(sortedSchemaOutgoing, schemaOutgoingPage, REL_PAGE_SIZE)
+  $: shownSchemaUndirected = slicePage(sortRels(schemaUndirected, relSortKey, relSortDir), schemaUndirectedPage, REL_PAGE_SIZE)
   $: shownSchemaIncoming = slicePage(sortedSchemaIncoming, schemaIncomingPage, REL_PAGE_SIZE)
 </script>
 
@@ -370,842 +372,615 @@
   <title>{data.name} · Table Reference · FnO Navigator</title>
 </svelte:head>
 
-<div class="breadcrumb">
-  <a href="/tables">Table Reference</a>
-  <span>/</span>
-  <span>{data.name}</span>
-</div>
-
-<nav class="toc-pills" aria-label="Table sections">
-  {#each TOC_ITEMS as item (item.id)}
-    <button
-      class="toc-pill"
-      class:active={activeSection === item.id}
-      class:toc-graph={item.id === 'graph' && activeSection === 'graph'}
-      class:toc-graph-folded={item.id === 'graph' && graphCollapsed}
-      on:click={() => jumpTo(item.id)}
-    >
-      {item.id === 'graph' && graphCollapsed ? '▸' : ''}{item.label}
+{#snippet sortHead(label, key, sort, setSort)}
+  <th aria-sort={sort.key === key ? (sort.dir === 'asc' ? 'ascending' : 'descending') : 'none'}>
+    <button type="button" on:click={() => setSort(key)}>
+      {label}<span aria-hidden="true">{sort.key === key ? (sort.dir === 'asc' ? '↑' : '↓') : ''}</span>
     </button>
-  {/each}
-</nav>
+  </th>
+{/snippet}
+
+{#snippet relationRows(title, rows, total, page, setPage)}
+  <h3>{title} ({total})</h3>
+  <ul class="relations">
+    {#each rows as rel}
+      <li>
+        <p class="pair">
+          <a href={tableHref(rel.from)} class:self={rel.from === data.name}>{rel.from}</a>
+          {#if rel.directed === false}<span>and</span>{:else}<span aria-hidden="true">→</span><span class="sr">to</span>{/if}
+          <a href={tableHref(rel.to)} class:self={rel.to === data.name}>{rel.to}</a>
+        </p>
+        <div>
+          {#each rel.fields ?? [] as join}<code>{join}</code>{/each}
+          {#if rel.note}<p>{rel.note}</p>{/if}
+          {#if rel.badge}<p class="condition">{rel.badge}</p>{/if}
+          {#if rel.stageId}
+            <p class="from-stage">From stage <a href="/flow/{rel.flowId}/{rel.stageId}">{rel.stageTitle}</a></p>
+          {/if}
+        </div>
+      </li>
+    {/each}
+  </ul>
+  <Pager {page} pageSize={REL_PAGE_SIZE} {total} onPrev={() => setPage(page - 1)} onNext={() => setPage(page + 1)} />
+{/snippet}
+
+<div class="with-rail">
+  <div class="rail">
+    <a class="back" href="/tables">← All tables</a>
+    <nav aria-label="Table sections">
+      {#each tocItems as item (item.id)}
+        <button
+          type="button"
+          aria-current={activeSection === item.id ? 'location' : undefined}
+          on:click={() => jumpTo(item.id)}
+        >
+          {item.label}
+          {#if item.id !== 'graph'}<small>{item.count}</small>{/if}
+        </button>
+      {/each}
+    </nav>
+  </div>
+
+  <div>
+    <header data-module={mod}>
+      {#if mod}
+        <p class="line-name" title={data.def?.module}>{mod}</p>
+      {:else if data.def?.module}
+        <p class="mini">{data.def.module}</p>
+      {/if}
+      <h1 class="table-def-name mono"><CodeName name={data.name} /></h1>
+      {#if data.def?.description}
+        <p class="lede">{data.def.description}</p>
+      {/if}
+      <div class="actions">
+        <a href="/find?from={data.name}" class="btn">Find a path from here</a>
+        <a href="/find?to={data.name}" class="btn">Find a path to here</a>
+        {#if data.def?.docsUrl}
+          <a href={data.def.docsUrl} target="_blank" rel="noreferrer" class="btn">Microsoft Learn ↗</a>
+        {/if}
+      </div>
+    </header>
+
+    {#if data.def?.fields?.length}
+      <SectionToggle bind:this={sectionRefs.keyfields} table={data.name} sectionId="keyfields" heading={`Key fields (${allFields.length})`}>
+        <table>
+          <thead>
+            <tr>
+              {@render sortHead('Field', 'name', fieldSort, setFieldSort)}
+              {@render sortHead('What it holds', 'note', fieldSort, setFieldSort)}
+              {@render sortHead('Points to', 'fk', fieldSort, setFieldSort)}
+              {@render sortHead('Type', 'type', fieldSort, setFieldSort)}
+            </tr>
+          </thead>
+          <tbody>
+            {#each shownFields as field}
+              <tr>
+                <td class="mono key"><CodeName name={field.name} /></td>
+                <td>{field.note}</td>
+                <td class="mono target">
+                  {#if field.fkTarget}<a href={tableHref(field.fkTarget)}><CodeName name={field.fkTarget} /></a>{/if}
+                </td>
+                <td class="mono type">{field.type}</td>
+              </tr>
+            {/each}
+          </tbody>
+        </table>
+        <Pager
+          page={fieldPage}
+          pageSize={FIELD_PAGE_SIZE}
+          total={sortedFields.length}
+          onPrev={() => (fieldPage -= 1)}
+          onNext={() => (fieldPage += 1)}
+        />
+      </SectionToggle>
+    {:else}
+      <p class="none">The fields of {data.name} are not documented yet.</p>
+    {/if}
+
+    {#if data.usedIn.length > 0}
+      <SectionToggle bind:this={sectionRefs.usedin} table={data.name} sectionId="usedin" heading={`Used in ${data.usedIn.length} stage${data.usedIn.length !== 1 ? 's' : ''}`}>
+        <ul class="stages">
+          {#each data.usedIn as usage}
+            <li data-module={moduleOfFlow[usage.flowId]}>
+              <a href="/flow/{usage.flowId}/{usage.stageId}">
+                <i class="line-dot"></i>
+                <span><strong>{usage.stageTitle}</strong><small>{usage.flowTitle}</small></span>
+              </a>
+            </li>
+          {/each}
+        </ul>
+      </SectionToggle>
+    {/if}
+
+    {#if outgoing.length > 0 || incoming.length > 0}
+      <SectionToggle bind:this={sectionRefs.relations} table={data.name} sectionId="relations" heading={`Relations (${data.relationsUsing.length})`}>
+        <p class="mini">Written down in the process stages, with the meaning of each join.</p>
+        {#if data.relationsUsing.length > 1}
+          <div class="sort">
+            <span id="rel-sort">Sort by</span>
+            <div class="seg" role="group" aria-labelledby="rel-sort">
+              {#each relSorts as [key, label]}
+                <button type="button" aria-pressed={relSortKey === key} on:click={() => setRelSort(key)}>
+                  {label}{relSortKey === key ? (relSortDir === 'asc' ? ' ↑' : ' ↓') : ''}
+                </button>
+              {/each}
+            </div>
+          </div>
+        {/if}
+        {#if outgoing.length > 0}
+          {@render relationRows(`${data.name} points to`, shownOutgoing, outgoing.length, outgoingPage, (n) => (outgoingPage = n))}
+        {/if}
+        {#if incoming.length > 0}
+          {@render relationRows(`Points to ${data.name}`, shownIncoming, incoming.length, incomingPage, (n) => (incomingPage = n))}
+        {/if}
+      </SectionToggle>
+    {/if}
+
+    {#if allEdges.length > 0}
+      <SectionToggle bind:this={sectionRefs.graph} table={data.name} sectionId="graph" heading="Relation graph">
+        <p class="mini">
+          {data.relationsUsing.length} documented relation{data.relationsUsing.length !== 1 ? 's' : ''}{schemaNeighbours.length > DIAGRAM_TABLES ? `, and ${DIAGRAM_TABLES} of ${schemaNeighbours.length} tables from the database schema` : schemaNeighbours.length ? `, and ${schemaNeighbours.length} table${schemaNeighbours.length !== 1 ? 's' : ''} from the database schema` : ''}.
+          {#if $fkLoadState === 'loading'}Loading the schema…{/if}
+        </p>
+        <div class="seg views" role="tablist" aria-label="Relation graph view">
+          <button type="button" role="tab" aria-selected={activeTab === 'list'} on:click={() => setTab('list')}>Diagram</button>
+          <button type="button" role="tab" aria-selected={activeTab === 'graph'} on:click={() => setTab('graph')}>3D graph</button>
+        </div>
+
+        {#if graphOn && sigmaNodes.length > 0}
+          <div class="graph-wrap">
+            <div class="graph-toolbar" role="toolbar" aria-label="Graph controls">
+              <label>
+                Module
+                <select
+                  value={graphStateSnap.visibleModules.length === 0 ? '' : graphStateSnap.visibleModules[0]}
+                  on:change={(e) => {
+                    const v = e.currentTarget.value
+                    allModules()
+                    if (v) toggleMod(v)
+                  }}
+                  aria-label="Filter tables by module"
+                >
+                  <option value="">All modules</option>
+                  {#each CANONICAL_MODULES as m (m)}
+                    <option value={m}>{m} ({modCounts[m] ?? 0})</option>
+                  {/each}
+                  <option value="Unknown">Unknown ({modCounts.Unknown ?? 0})</option>
+                </select>
+              </label>
+              <label>
+                <input type="checkbox" checked={graphStateSnap.showPlumbing} on:change={(e) => setShowPlumbing(e.currentTarget.checked)} />
+                Show system fields
+              </label>
+            </div>
+            <ForceGraph3D
+              nodes={sigmaNodes}
+              edges={sigmaEdges}
+              centre={data.name}
+              height={520}
+              onnodeclick={onSigmaNodeClick}
+            >
+              <div slot="fallback">
+                <p>This browser cannot show 3D. The diagram shows the same relations.</p>
+              </div>
+            </ForceGraph3D>
+          </div>
+        {:else}
+          <RelationGraph tableName={data.name} relations={allEdges} />
+        {/if}
+      </SectionToggle>
+    {/if}
+
+    {#if schemaList.length > 0}
+      <SectionToggle bind:this={sectionRefs.schema} table={data.name} sectionId="schema" heading={`Foreign keys from the database schema (${schemaList.length})`}>
+        <p class="mini">
+          Taken from the D365FO schema (43,616 associations across 5,587 tables) and limited to tables on this site.
+          They are correct joins, but not every one matters to a process. Joins that are described above are left out.
+        </p>
+        {#if schemaOutgoing.length > 0}
+          {@render relationRows(`${data.name} points to`, shownSchemaOutgoing, schemaOutgoing.length, schemaOutgoingPage, (n) => (schemaOutgoingPage = n))}
+        {/if}
+        {#if schemaIncoming.length > 0}
+          {@render relationRows(`Points to ${data.name}`, shownSchemaIncoming, schemaIncoming.length, schemaIncomingPage, (n) => (schemaIncomingPage = n))}
+        {/if}
+        {#if schemaUndirected.length > 0}
+          {@render relationRows('Joined, direction not documented', shownSchemaUndirected, schemaUndirected.length, schemaUndirectedPage, (n) => (schemaUndirectedPage = n))}
+        {/if}
+      </SectionToggle>
+    {/if}
+
+    <SectionToggle bind:this={sectionRefs.methods} startCollapsed table={data.name} sectionId="methods" heading="Standard methods on every table">
+      <p class="mini">
+        Inherited from <code>Common</code> and <code>xRecord</code>. <code>find</code>, <code>exist</code> and
+        <code>findRecId</code> are a convention that nearly every table follows.
+        <a href="https://learn.microsoft.com/dynamics365/fin-ops-core/dev-itpro/dev-ref/system-tables#common" target="_blank" rel="noreferrer">Microsoft Learn ↗</a>
+      </p>
+
+      <div class="method-controls">
+        <input class="input" type="search" placeholder="Search methods" aria-label="Search methods" bind:value={methodSearch} />
+        <select aria-label="Method category" bind:value={methodCategory}>
+          {#each categoryKeys as cat}
+            <option value={cat}>{cat === 'all' ? 'All categories' : METHOD_CATEGORIES[cat].label}</option>
+          {/each}
+        </select>
+        <label><input type="checkbox" bind:checked={showCommonOnly} /> Most used only</label>
+      </div>
+
+      {#if filteredMethods.length === 0}
+        <p class="none">
+          No method matches.
+          {#if showCommonOnly}<button type="button" class="btn" on:click={() => (showCommonOnly = false)}>Search all {COMMON_METHODS.length}</button>{/if}
+        </p>
+      {:else}
+        <table class="methods">
+          <thead>
+            <tr>
+              {@render sortHead('Method', 'name', methodSort, setMethodSort)}
+              {@render sortHead('What it does', 'description', methodSort, setMethodSort)}
+              {@render sortHead('Signature', 'signature', methodSort, setMethodSort)}
+              {@render sortHead('Category', 'category', methodSort, setMethodSort)}
+            </tr>
+          </thead>
+          <tbody>
+            {#each shownMethods as method (method.name)}
+              <tr>
+                <td class="mono key">{method.name}</td>
+                <td>{method.description}{#if method.overridable}<small>Can be overridden in an extension class</small>{/if}</td>
+                <td class="mono type">{method.signature}</td>
+                <td class="mini">{METHOD_CATEGORIES[method.category].label}</td>
+              </tr>
+            {/each}
+          </tbody>
+        </table>
+        <Pager
+          page={methodPage}
+          pageSize={METHOD_PAGE_SIZE}
+          total={sortedMethods.length}
+          onPrev={() => (methodPage -= 1)}
+          onNext={() => (methodPage += 1)}
+        />
+      {/if}
+    </SectionToggle>
+  </div>
+</div>
 
 <ScrollTop />
 
-<header class="table-def-header" data-module={mod}>
-  {#if mod}
-    <span class="module-badge" data-module={mod} title={data.def?.module}>{mod}</span>
-  {:else if data.def?.module}
-    <span class="module-badge">{data.def.module}</span>
-  {:else}
-    <p class="eyebrow">D365FO Table</p>
-  {/if}
-  <h2 class="table-def-name">{data.name}</h2>
-  {#if data.def?.description}
-    <p class="lede">{data.def.description}</p>
-  {/if}
-  <div class="title-block-row">
-    {#if data.def?.docsUrl}
-      <a href={data.def.docsUrl} target="_blank" rel="noreferrer" class="docs-link">
-        Microsoft Learn docs ↗
-      </a>
-    {/if}
-    <div class="trace-links">
-      <a href="/find?from={data.name}" class="trace-link">⇢ Trace from</a>
-      <a href="/find?to={data.name}" class="trace-link">⇠ Trace to</a>
-    </div>
-  </div>
-</header>
-
-{#if data.def?.fields?.length}
-  <SectionToggle table={data.name} sectionId="keyfields" heading={`Key fields (${allFields.length})`}>
-    <div class="field-table-wrap">
-      <table class="field-table sortable-table">
-        <thead>
-          <tr>
-            <th><button class="th-sort" class:active={fieldSort.key === 'name'} on:click={() => setFieldSort('name')}>Field{fieldSort.key === 'name' ? (fieldSort.dir === 'asc' ? ' ↑' : ' ↓') : ''}</button></th>
-            <th><button class="th-sort" class:active={fieldSort.key === 'type'} on:click={() => setFieldSort('type')}>Type{fieldSort.key === 'type' ? (fieldSort.dir === 'asc' ? ' ↑' : ' ↓') : ''}</button></th>
-            <th><button class="th-sort" class:active={fieldSort.key === 'fk'} on:click={() => setFieldSort('fk')}>FK / Reference{fieldSort.key === 'fk' ? (fieldSort.dir === 'asc' ? ' ↑' : ' ↓') : ''}</button></th>
-            <th><button class="th-sort" class:active={fieldSort.key === 'note'} on:click={() => setFieldSort('note')}>Description{fieldSort.key === 'note' ? (fieldSort.dir === 'asc' ? ' ↑' : ' ↓') : ''}</button></th>
-          </tr>
-        </thead>
-        <tbody>
-          {#each shownFields as field}
-            <tr>
-              <td class="field-name" data-label="Field">{field.name}</td>
-              <td class="field-type" data-label="Type">{field.type}</td>
-              <td class="field-fk" data-label="FK / Reference">
-                {#if field.fkTarget}
-                  <a href={tableHref(field.fkTarget)}>{field.fkTarget}</a>
-                {:else}
-                  <span class="mini">—</span>
-                {/if}
-              </td>
-              <td data-label="Description">{field.note}</td>
-            </tr>
-          {/each}
-        </tbody>
-      </table>
-    </div>
-    <Pager
-      page={fieldPage}
-      pageSize={FIELD_PAGE_SIZE}
-      total={sortedFields.length}
-      onPrev={() => (fieldPage -= 1)}
-      onNext={() => (fieldPage += 1)}
-    />
-  </SectionToggle>
-{:else}
-  <div class="card no-def-notice">
-    <div class="card-label">Field definitions</div>
-    <p class="mini">
-      No detailed field definitions yet for <strong>{data.name}</strong>. They'll be added as flows
-      are enriched.
-    </p>
-  </div>
-{/if}
-
-<SectionToggle table={data.name} sectionId="methods" heading={`Table Methods (${filteredMethods.length})`} docsLink>
-  <a
-    slot="docs"
-    href="https://learn.microsoft.com/dynamics365/fin-ops-core/dev-itpro/dev-ref/system-tables#common"
-    target="_blank"
-    rel="noreferrer"
-    class="section-docs-link"
-  >Common docs ↗</a>
-  <p class="mini methods-note">
-    Inherited by every D365FO table from <code>Common</code>/<code>xRecord</code>. Static methods
-    (<code>find</code>, <code>exist</code>, <code>findRecId</code>) are a near-universal convention
-    on virtually every table. Toggle <em>Common only</em> off to see all 55 methods.
-  </p>
-
-  <div class="method-controls">
-    <input
-      class="method-search"
-      type="text"
-      placeholder="Search methods…"
-      bind:value={methodSearch}
-    />
-    <div class="method-cat-pills">
-      {#each categoryKeys as cat}
-        <button
-          class="cat-pill"
-          class:active={methodCategory === cat}
-          aria-pressed={methodCategory === cat}
-          on:click={() => (methodCategory = cat)}
-        >
-          {cat === 'all' ? 'All' : METHOD_CATEGORIES[cat].label}
-        </button>
-      {/each}
-    </div>
-    <!-- Common-only as a pill toggle in the same row (DESIGN.md §/tables.5) -->
-    <button
-      class="cat-pill common-pill"
-      class:active={showCommonOnly}
-      aria-pressed={showCommonOnly}
-      on:click={() => (showCommonOnly = !showCommonOnly)}
-      title={showCommonOnly ? 'Show all methods' : 'Show common methods only'}
-    >Common only</button>
-  </div>
-
-  {#if filteredMethods.length === 0}
-    <p class="mini" style="opacity:0.4;margin-top:12px">No methods match your filters.</p>
-  {:else}
-    <div class="field-table-wrap">
-      <table class="field-table methods-table sortable-table">
-        <thead>
-          <tr>
-            <th><button class="th-sort" class:active={methodSort.key === 'name'} on:click={() => setMethodSort('name')}>Method{methodSort.key === 'name' ? (methodSort.dir === 'asc' ? ' ↑' : ' ↓') : ''}</button></th>
-            <th><button class="th-sort" class:active={methodSort.key === 'category'} on:click={() => setMethodSort('category')}>Category{methodSort.key === 'category' ? (methodSort.dir === 'asc' ? ' ↑' : ' ↓') : ''}</button></th>
-            <th><button class="th-sort" class:active={methodSort.key === 'signature'} on:click={() => setMethodSort('signature')}>Signature{methodSort.key === 'signature' ? (methodSort.dir === 'asc' ? ' ↑' : ' ↓') : ''}</button></th>
-            <th><button class="th-sort" class:active={methodSort.key === 'description'} on:click={() => setMethodSort('description')}>Description{methodSort.key === 'description' ? (methodSort.dir === 'asc' ? ' ↑' : ' ↓') : ''}</button></th>
-          </tr>
-        </thead>
-        <tbody>
-          {#each shownMethods as method (method.name)}
-            <tr>
-              <td class="field-name method-name-cell">
-                {method.name}
-                {#if method.overridable}
-                  <span class="overridable-dot" title="Overridable in extension class">↑</span>
-                {/if}
-              </td>
-              <td>
-                <span class="method-badge cat-badge cat-{method.category}">
-                  {METHOD_CATEGORIES[method.category].label}
-                </span>
-              </td>
-              <td class="method-sig-cell"><code>{method.signature}</code></td>
-              <td class="method-desc-cell">{method.description}</td>
-            </tr>
-          {/each}
-        </tbody>
-      </table>
-    </div>
-    <Pager
-      page={methodPage}
-      pageSize={METHOD_PAGE_SIZE}
-      total={sortedMethods.length}
-      onPrev={() => (methodPage -= 1)}
-      onNext={() => (methodPage += 1)}
-    />
-  {/if}
-</SectionToggle>
-
-{#if allEdges.length > 0}
-  <SectionToggle bind:this={graphSection} onToggle={onGraphToggle} table={data.name} sectionId="graph" heading={`Relation graph — ${data.relationsUsing.length} documented${dedupedSchemaEdges.length > 0 ? ` + ${dedupedSchemaEdges.length} schema FK` : ''}`}>
-    {#if $fkLoadState === 'loading'}<span class="mini" style="margin-left:8px;opacity:0.5">Loading schema…</span>{/if}
-
-    <!-- M3: List | Graph tabs (Q13). List = SVG orbit (unchanged, ≤24 fast path);
-         Graph = Sigma neighbourhood (40 cap, pills + plumbing toggle). -->
-    <div class="graph-tabs" role="tablist" aria-label="Relation graph view">
-      <button
-        class="graph-tab"
-        class:active={activeTab === 'list'}
-        role="tab"
-        aria-selected={activeTab === 'list'}
-        on:click={() => setTab('list')}
-      >List</button>
-      <button
-        class="graph-tab"
-        class:active={activeTab === 'graph'}
-        role="tab"
-        aria-selected={activeTab === 'graph'}
-        on:click={() => setTab('graph')}
-      >Graph{allSigmaEdges.length > 24 ? ' (24+)' : ''}</button>
-    </div>
-
-    {#if !graphOn}
-      <!-- List tab: existing SVG orbit, unchanged -->
-      <RelationGraph tableName={data.name} relations={allEdges} />
-    {:else if graphOn}
-      <!-- Graph tab: Sigma neighbourhood (Sigma after 24; SVG fallback if WebGL
-           unavailable or the slice is tiny). -->
-      {#if sigmaSlice && sigmaNodes.length > 0}
-        <div class="graph-wrap">
-          <ForceGraph3D
-            nodes={sigmaNodes}
-            edges={sigmaEdges}
-            centre={data.name}
-            height={520}
-            onnodeclick={onSigmaNodeClick}
-          >
-            <div slot="fallback" class="graph-fallback">
-              <p>WebGL is unavailable in this browser — showing the list view instead.</p>
-            </div>
-          </ForceGraph3D>
-          <div class="graph-toolbar" role="toolbar" aria-label="Graph controls">
-            <label class="mod-select-label">
-              <span class="mini">Module</span>
-              <select
-                class="mod-select"
-                value={graphStateSnap.visibleModules.length === 0 ? '' : graphStateSnap.visibleModules[0]}
-                on:change={(e) => {
-                  const v = e.currentTarget.value
-                  allModules()
-                  if (v) toggleMod(v)
-                }}
-                aria-label="Filter tables by module"
-              >
-                <option value="">All modules</option>
-                {#each CANONICAL_MODULES as m (m)}
-                  <option value={m}>{m} ({modCounts[m] ?? 0})</option>
-                {/each}
-                <option value="Unknown">Unknown ({modCounts.Unknown ?? 0})</option>
-              </select>
-            </label>
-            <label class="plumb-toggle">
-              <input type="checkbox" role="switch" checked={graphStateSnap.showPlumbing} on:change={(e) => setShowPlumbing(e.currentTarget.checked)} />
-              Show system FKs
-            </label>
-          </div>
-          {#if sigmaOverflow > 0}
-            <p class="graph-status mini">Showing {sigmaNodes.length} of the nearest relations · {sigmaOverflow} more not shown</p>
-          {/if}
-        </div>
-      {:else}
-        <!-- Tiny slice (<1 structured edge): fall back to the orbit rather than a blank Sigma -->
-        <RelationGraph tableName={data.name} relations={allEdges} />
-      {/if}
-    {/if}
-  </SectionToggle>
-{/if}
-
-{#if outgoing.length > 0 || incoming.length > 0}
-  <SectionToggle table={data.name} sectionId="relations" heading={`Table relations — documented (${data.relationsUsing.length})`}>
-    <div class="rel-sort-bar" role="group" aria-label="Sort relations">
-      <span class="rel-sort-label">Sort</span>
-      <button class="rel-sort-btn" class:active={relSortKey === 'from'} on:click={() => setRelSort('from')}>From{relSortKey === 'from' ? (relSortDir === 'asc' ? ' ↑' : ' ↓') : ''}</button>
-      <button class="rel-sort-btn" class:active={relSortKey === 'to'} on:click={() => setRelSort('to')}>To{relSortKey === 'to' ? (relSortDir === 'asc' ? ' ↑' : ' ↓') : ''}</button>
-      <button class="rel-sort-btn" class:active={relSortKey === 'fields'} on:click={() => setRelSort('fields')}>FK field{relSortKey === 'fields' ? (relSortDir === 'asc' ? ' ↑' : ' ↓') : ''}</button>
-      <button class="rel-sort-btn" class:active={relSortKey === 'stage'} on:click={() => setRelSort('stage')}>Stage{relSortKey === 'stage' ? (relSortDir === 'asc' ? ' ↑' : ' ↓') : ''}</button>
-    </div>
-
-    {#if outgoing.length > 0}
-      <div class="rel-direction-section">
-        <p class="rel-direction-label">Outgoing — {data.name} references these tables ({outgoing.length})</p>
-        <div class="inline-relations">
-          {#each shownOutgoing as rel}
-            <div class="inline-rel">
-              <a href={tableHref(rel.from)} class="rel-from self">{rel.from}</a>
-              <span class="rel-arrow">→</span>
-              <a href={tableHref(rel.to)} class="rel-to">{rel.to}</a>
-              {#if rel.fields?.length}
-                <code class="rel-fields">{rel.fields.join(', ')}</code>
-              {/if}
-              {#if rel.note}
-                <span class="mini">{rel.note}</span>
-              {/if}
-              <a href="/flow/{rel.flowId}/{rel.stageId}" class="pill rel-source">{rel.stageTitle}</a>
-            </div>
-          {/each}
-        </div>
-        <Pager
-          page={outgoingPage}
-          pageSize={REL_PAGE_SIZE}
-          total={sortedOutgoing.length}
-          onPrev={() => (outgoingPage -= 1)}
-          onNext={() => (outgoingPage += 1)}
-        />
-      </div>
-    {/if}
-
-    {#if incoming.length > 0}
-      <div class="rel-direction-section">
-        <p class="rel-direction-label">Incoming — tables that reference {data.name} ({incoming.length})</p>
-        <div class="inline-relations">
-          {#each shownIncoming as rel}
-            <div class="inline-rel">
-              <a href={tableHref(rel.from)} class="rel-from">{rel.from}</a>
-              <span class="rel-arrow">→</span>
-              <a href={tableHref(rel.to)} class="rel-to self">{rel.to}</a>
-              {#if rel.fields?.length}
-                <code class="rel-fields">{rel.fields.join(', ')}</code>
-              {/if}
-              {#if rel.note}
-                <span class="mini">{rel.note}</span>
-              {/if}
-              <a href="/flow/{rel.flowId}/{rel.stageId}" class="pill rel-source">{rel.stageTitle}</a>
-            </div>
-          {/each}
-        </div>
-        <Pager
-          page={incomingPage}
-          pageSize={REL_PAGE_SIZE}
-          total={sortedIncoming.length}
-          onPrev={() => (incomingPage -= 1)}
-          onNext={() => (incomingPage += 1)}
-        />
-      </div>
-    {/if}
-  </SectionToggle>
-{/if}
-
-{#if dedupedSchemaEdges.length > 0}
-  <SectionToggle table={data.name} sectionId="schema" heading={`Schema FK connections (${dedupedSchemaEdges.length})`}>
-    <span slot="docs" class="schema-badge">from FK schema</span>
-    <p class="mini schema-note">
-      These FK links come directly from the D365FO database schema (43,616 verified associations across 5,587 tables),
-      filtered to tables already referenced in documented flows. Self-referencing FKs (a table pointing to itself)
-      are excluded. They show the physical FK field — not all of them are relevant to every business process.
-    </p>
-
-    {#if schemaOutgoing.length > 0}
-      <div class="rel-direction-section">
-        <p class="rel-direction-label">Outgoing — {data.name} has FK fields pointing to ({schemaOutgoing.length})</p>
-        <div class="inline-relations">
-          {#each shownSchemaOutgoing as rel}
-            <div class="inline-rel schema-rel">
-              <a href={tableHref(rel.from)} class="rel-from self">{rel.from}</a>
-              <span class="rel-arrow">→</span>
-              <a href={tableHref(rel.to)} class="rel-to">{rel.to}</a>
-              {#if rel.fields?.length}
-                <code class="rel-fields">{rel.fields[0]}</code>
-              {/if}
-              {#if rel.badge}
-                <span class="rel-badge">{rel.badge}</span>
-              {/if}
-            </div>
-          {/each}
-        </div>
-        <Pager
-          page={schemaOutgoingPage}
-          pageSize={REL_PAGE_SIZE}
-          total={sortedSchemaOutgoing.length}
-          onPrev={() => (schemaOutgoingPage -= 1)}
-          onNext={() => (schemaOutgoingPage += 1)}
-        />
-      </div>
-    {/if}
-
-    {#if schemaIncoming.length > 0}
-      <div class="rel-direction-section">
-        <p class="rel-direction-label">Incoming — tables with FK fields pointing to {data.name} ({schemaIncoming.length})</p>
-        <div class="inline-relations">
-          {#each shownSchemaIncoming as rel}
-            <div class="inline-rel schema-rel">
-              <a href={tableHref(rel.from)} class="rel-from">{rel.from}</a>
-              <span class="rel-arrow">→</span>
-              <a href={tableHref(rel.to)} class="rel-to self">{rel.to}</a>
-              {#if rel.fields?.length}
-                <code class="rel-fields">{rel.fields[0]}</code>
-              {/if}
-              {#if rel.badge}
-                <span class="rel-badge">{rel.badge}</span>
-              {/if}
-            </div>
-          {/each}
-        </div>
-        <Pager
-          page={schemaIncomingPage}
-          pageSize={REL_PAGE_SIZE}
-          total={sortedSchemaIncoming.length}
-          onPrev={() => (schemaIncomingPage -= 1)}
-          onNext={() => (schemaIncomingPage += 1)}
-        />
-      </div>
-    {/if}
-  </SectionToggle>
-{:else if $fkLoadState === 'idle'}
-  <!-- FK map not yet loaded; will auto-populate once user interacts with the page -->
-{/if}
-
-{#if data.usedIn.length > 0}
-  <SectionToggle table={data.name} sectionId="usedin" heading={`Used in ${data.usedIn.length} stage${data.usedIn.length !== 1 ? 's' : ''}`}>
-    <div class="table-usages">
-      {#each data.usedIn as usage}
-        <a href="/flow/{usage.flowId}/{usage.stageId}" class="table-usage">
-          <span class="pill">{usage.flowTitle}</span>
-          <span>{usage.stageTitle}</span>
-        </a>
-      {/each}
-    </div>
-  </SectionToggle>
-{/if}
-
 <style>
-  .rel-badge {
-    font-size: 10px;
-    font-weight: 600;
+  small {
+    display: block;
     color: var(--clr-text-muted);
-    margin-left: 6px;
+    font-size: 14px;
+    font-weight: 400;
   }
-  /* ── Pill TOC (UX #5) ──────────────────────────────────────────────────── */
-  .toc-pills {
-    display: inline-flex;
-    align-self: flex-start;
-    gap: 6px;
-    flex-wrap: wrap;
-    margin: 14px 0 4px;
-    position: sticky;
-    /* Pin BELOW the fixed theme toggle (top 14 + 32px height = 46) so the band
-       can never run under it — a right-margin can't clear it because the
-       content column overflows the viewport on some widths. */
-    top: 60px;
-    z-index: 30;
-    background: var(--clr-bg);
-    padding: 6px 2px;
-    border-radius: var(--r-sm, 6px);
-    max-width: 100%;
+  .sr {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
   }
-  .toc-pill {
-    padding: 8px 14px;
-    min-height: 32px;
-    border-radius: var(--r-sm, 6px);
-    border: 1px solid var(--clr-border);
-    background: var(--clr-surface-raised);
+
+  .back {
+    display: inline-block;
+    padding: 8px 12px 14px;
     color: var(--clr-text-muted);
-    font-size: 11px;
-    font-family: inherit;
-    cursor: pointer;
-    transition: all 0.15s;
-    white-space: nowrap;
-  }
-  .toc-pill:hover { border-color: var(--clr-border-accent); color: var(--clr-text); }
-  .toc-pill.active { background: var(--clr-accent-tint, rgba(79,195,247,0.15)); border-color: var(--clr-border-accent); color: var(--clr-blue-strong); }
-  .toc-pill.toc-graph { color: var(--clr-blue); }
-  .toc-pill.toc-graph-folded { font-weight: 700; }
-  @media (max-width: 700px) {
-    .toc-pills {
-      display: flex;
-      flex-wrap: nowrap;
-      overflow-x: auto;
-      max-width: 100%;
-      scrollbar-width: none;
-      -ms-overflow-style: none;
-    }
-    .toc-pills::-webkit-scrollbar { display: none; }
-    .toc-pill { flex: 0 0 auto; min-height: 44px; }
-  }
-  /* Mobile sticky TOC sits under the mobile-bar (hamburger bar, sticky top:0) */
-  @media (max-width: 900px) {
-    .toc-pills { top: calc(var(--mobile-bar-h, 44px) + 8px); }
-  }
-  :global(html.light) .toc-pill:hover { background: rgba(0,0,0,0.05); }
-
-  /* Mobile: key-fields table → stacked cards (DESIGN.md §/tables.4 —
-     kills the 480px table overflow at 390px viewport). Scoped to the
-     KEY-FIELDS table only; methods/relations tables keep horizontal scroll. */
-  @media (max-width: 700px) {
-    .field-table-wrap:not(:has(table.methods-table)) { overflow: visible; border: none; }
-    .field-table:not(.methods-table) thead { display: none; }
-    .field-table:not(.methods-table) tr {
-      display: grid;
-      grid-template-columns: 1fr;
-      gap: 2px;
-      background: var(--clr-surface);
-      border: 1px solid var(--clr-border-subtle);
-      border-radius: var(--r-sm, 6px);
-      padding: 10px 12px;
-      margin-bottom: 8px;
-    }
-    .field-table:not(.methods-table) td {
-      display: block;
-      border: none;
-      padding: 1px 0;
-    }
-    .field-table:not(.methods-table) td::before {
-      content: attr(data-label);
-      display: block;
-      font-size: 10px;
-      font-weight: 700;
-      text-transform: uppercase;
-      letter-spacing: 0.06em;
-      color: var(--clr-text-faint);
-      margin-bottom: 1px;
-    }
-    .field-table:not(.methods-table) .field-name { white-space: normal; }
-    .field-table:not(.methods-table) .field-type,
-    .field-table:not(.methods-table) .field-fk a { white-space: normal; word-break: break-word; }
-  }
-
-  /* ── Section anchors: scroll target lands below the sticky TOC ────────── */
-  /* Sticky band pins at top:60 (below theme toggle) + ~47px tall (35 + 6px pad ×2). */
-  :global(.detail-section) { scroll-margin-top: 112px; }
-
-  .trace-links {
-    display: flex;
-    gap: 10px;
-    flex-wrap: wrap;
-  }
-
-  .title-block-row {
-    display: flex;
-    align-items: center;
-    gap: 16px;
-    flex-wrap: wrap;
-    margin-top: 6px;
-  }
-
-  /* Both trace directions share the SAME style (DESIGN.md: drop the
-     green/neutral split — one accent means interaction) */
-  .trace-link {
-    font-size: 12px;
-    font-weight: 600;
-    padding: 8px 14px;
-    min-height: 36px;
-    border-radius: var(--r-sm, 6px);
     text-decoration: none;
-    border: 1px solid var(--clr-border);
-    background: var(--clr-surface-raised);
+  }
+  .back:hover {
     color: var(--clr-text);
-    transition: border-color 0.15s, background 0.15s, color 0.15s;
+    text-decoration: underline;
   }
-
-  .trace-link:hover {
-    border-color: var(--clr-border-accent);
-    background: var(--clr-surface-raised);
-    color: var(--clr-blue-strong);
-    text-decoration: none;
+  nav {
+    display: grid;
   }
-
-  .schema-badge {
-    font-size: 10px;
-    font-weight: 600;
-    padding: 2px 7px;
-    border-radius: var(--r-pill, 6px);
-    background: var(--clr-surface-raised);
-    border: 1px solid var(--clr-border);
-    color: var(--clr-text-faint);
-    margin-left: 8px;
-    vertical-align: middle;
-    letter-spacing: 0.3px;
-  }
-
-  .schema-note {
-    color: var(--clr-text-faint);
-    margin-bottom: 12px;
-  }
-
-  .schema-rel {
-    opacity: 0.65;
-  }
-
-  .schema-rel:hover {
-    opacity: 1;
-  }
-
-  /* ── Methods section ──────────────────────────────────────────────────────── */
-
-  .section-docs-link {
-    font-size: 11px;
-    font-weight: 500;
-    margin-left: 10px;
-    color: var(--clr-blue);
-    opacity: 0.7;
-    text-decoration: none;
-  }
-  .section-docs-link:hover { opacity: 1; }
-
-  .methods-note {
-    color: var(--clr-text-faint);
-    margin-bottom: 14px;
-    line-height: 1.6;
-  }
-
-  /* Controls row */
-  .method-controls {
+  nav button {
     display: flex;
-    flex-wrap: wrap;
     align-items: center;
+    justify-content: space-between;
     gap: 10px;
-    margin-bottom: 14px;
-  }
-
-  .method-search {
-    flex: 0 0 200px;
-    padding: 6px 12px;
-    border-radius: var(--r-sm, 6px);
-    border: 1px solid var(--clr-border);
-    background: var(--clr-surface-raised);
-    color: inherit;
-    font-size: 13px;
-    outline: none;
-    transition: border-color 0.15s;
-  }
-  .method-search::placeholder { color: var(--clr-text-faint); }
-  .method-search:focus { border-color: var(--clr-border-accent); }
-
-  .method-cat-pills {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 6px;
-  }
-
-  .cat-pill {
-    padding: 6px 12px;
-    min-height: 32px;
-    border-radius: var(--r-sm, 6px);
-    border: 1px solid var(--clr-border);
-    background: transparent;
-    color: var(--clr-text-muted);
-    font-size: 12px;
-    cursor: pointer;
-    transition: all 0.15s;
-  }
-  .cat-pill:hover { background: rgba(255,255,255,0.07); color: var(--clr-text); }
-  .cat-pill.active { background: var(--clr-accent-tint, rgba(79,195,247,0.15)); border-color: var(--clr-border-accent); color: var(--clr-blue-strong); }
-  :global(html.light) .cat-pill:hover { background: rgba(0,0,0,0.05); }
-
-  /* Common-only pill toggle (DESIGN.md §/tables.5) */
-  .common-pill { margin-left: auto; }
-
-  /* Table tweaks for methods */
-  .methods-table .method-name-cell {
-    white-space: nowrap;
-  }
-
-  .overridable-dot {
-    font-size: 10px;
-    color: rgb(180, 140, 255);
-    margin-left: 4px;
-    cursor: default;
-  }
-
-  .method-sig-cell code {
-    font-size: 11.5px;
-    font-family: 'Fira Code', 'Cascadia Code', monospace;
-    color: var(--clr-text-muted);
-    white-space: nowrap;
-  }
-
-  .method-desc-cell {
-    font-size: 12.5px;
-    color: var(--clr-text);
-    line-height: 1.5;
-    min-width: 280px;
-  }
-
-  /* Category badge colours */
-  .method-badge { font-size: 10px; font-weight: 600; padding: 2px 7px; border-radius: var(--r-pill, 6px); letter-spacing: 0.3px; white-space: nowrap; }
-  .cat-badge.cat-crud       { background: rgba(76,175,80,0.12);  border: 1px solid rgba(76,175,80,0.3);  color: var(--clr-green); }
-  .cat-badge.cat-validation { background: rgba(255,152,0,0.12);  border: 1px solid rgba(255,152,0,0.3);  color: #ffb74d; }
-  .cat-badge.cat-init       { background: rgba(33,150,243,0.12); border: 1px solid rgba(33,150,243,0.3); color: #64b5f6; }
-  .cat-badge.cat-events     { background: rgba(156,39,176,0.12); border: 1px solid rgba(156,39,176,0.3); color: #ce93d8; }
-  .cat-badge.cat-dataAccess { background: rgba(0,188,212,0.12);  border: 1px solid rgba(0,188,212,0.3);  color: #4dd0e1; }
-  .cat-badge.cat-utility    { background: rgba(96,125,139,0.15); border: 1px solid rgba(96,125,139,0.35);color: #90a4ae; }
-  .cat-badge.cat-static     { background: rgba(233,30,99,0.12);  border: 1px solid rgba(233,30,99,0.3);  color: #f48fb1; }
-
-  /* ── Sortable column headers ─────────────────────────────────────────────── */
-  .sortable-table th { padding: 0; vertical-align: middle; }
-
-  .th-sort {
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
-    width: 100%;
-    padding: 10px 14px;
-    border: none;
-    background: transparent;
-    font: inherit;
-    font-size: 11px;
-    font-weight: 700;
-    text-transform: uppercase;
-    letter-spacing: 0.06em;
-    color: var(--clr-text-muted);
-    cursor: pointer;
-    white-space: nowrap;
+    min-height: 40px;
+    padding: 0 12px;
+    border: 0;
+    border-radius: var(--r);
+    background: none;
     text-align: left;
-    transition: color 0.15s;
   }
-  .th-sort:hover { color: var(--clr-text); }
-  .th-sort.active { color: var(--clr-blue); }
-
-  /* ── Relation sort toolbar ───────────────────────────────────────────────── */
-  .rel-sort-bar {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    flex-wrap: wrap;
-    margin-bottom: 8px;
+  nav button:hover {
+    background: var(--clr-surface);
   }
-  .rel-sort-label {
-    font-size: 11px;
+  nav button[aria-current] {
+    background: var(--clr-surface-raised);
     font-weight: 700;
-    text-transform: uppercase;
-    letter-spacing: 0.08em;
-    color: var(--clr-text-faint);
-    margin-right: 4px;
   }
-  .rel-sort-btn {
-    padding: 2px 9px;
-    border-radius: var(--r-sm, 6px);
-    border: 1px solid var(--clr-border);
-    background: transparent;
-    color: var(--clr-text-muted);
-    font-size: 11px;
-    font-family: inherit;
-    cursor: pointer;
-    transition: all 0.15s;
+  nav small {
+    font-variant-numeric: tabular-nums;
   }
-  .rel-sort-btn:hover { background: rgba(255,255,255,0.07); color: var(--clr-text); }
-  .rel-sort-btn.active { background: var(--clr-accent-tint, rgba(79,195,247,0.15)); border-color: var(--clr-border-accent); color: var(--clr-blue-strong); }
 
-  :global(html.light) .rel-sort-btn:hover { background: rgba(0,0,0,0.05); }
-
-  /* ── M3: List | Graph tabs + Sigma toolbar (mirrors /find) ── */
-  .graph-tabs {
+  header {
+    margin-bottom: 30px;
+  }
+  header .line-name {
+    color: var(--mod-clr);
+  }
+  h1 {
+    margin-top: 6px;
+    font-size: clamp(25px, 3.4vw, 38px);
+    font-weight: 400;
+    letter-spacing: -0.03em;
+  }
+  header .lede {
+    margin-top: 12px;
+  }
+  .actions {
     display: flex;
-    gap: 4px;
-    margin-bottom: 10px;
-    border-bottom: 1px solid var(--clr-border);
+    flex-wrap: wrap;
+    gap: 10px;
+    margin-top: 22px;
   }
-  .graph-tab {
-    padding: 10px 16px;
-    min-height: 44px;
-    border: none;
-    background: transparent;
+  h3 {
+    margin: 26px 0 8px;
+  }
+  .none {
+    padding: 22px 0;
     color: var(--clr-text-muted);
-    font-size: 12px;
-    font-weight: 600;
-    font-family: inherit;
-    cursor: pointer;
-    border-bottom: 2px solid transparent;
-    margin-bottom: -1px;
-    transition: all 0.15s;
   }
-  .graph-tab:hover { color: var(--clr-text); }
-  .graph-tab.active {
-    color: var(--clr-blue-strong);
-    border-bottom-color: var(--clr-blue-strong);
+
+  /* ── Field and method lists ── */
+  table {
+    width: 100%;
+    border-collapse: collapse;
+  }
+  th {
+    padding: 0;
+    text-align: left;
+  }
+  th button {
+    min-height: 40px;
+    padding: 0 16px 0 0;
+    border: 0;
+    background: none;
+    color: var(--clr-text-muted);
+    font-size: 14px;
+    font-weight: 600;
+    white-space: nowrap;
+  }
+  th button:hover {
+    color: var(--clr-text);
+  }
+  th button span {
+    margin-left: 5px;
+  }
+  td {
+    padding: 11px 20px 11px 0;
+    border-top: 1px solid var(--clr-border-subtle);
+    vertical-align: top;
+  }
+  td.mono {
+    font-size: 15px;
+  }
+  .key {
+    width: 26%;
+  }
+  .target {
+    width: 20%;
+  }
+  .type {
+    width: 15%;
+    color: var(--clr-text-muted);
+  }
+  .methods .type {
+    width: 30%;
+  }
+  td a {
+    text-decoration: none;
+  }
+  td a:hover {
+    text-decoration: underline;
+  }
+
+  .stages {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+    gap: 4px 20px;
+    list-style: none;
+  }
+  .stages a {
+    display: flex;
+    gap: 12px;
+    padding: 9px 0;
+    color: var(--clr-text);
+    line-height: 1.35;
+    text-decoration: none;
+  }
+  .stages .line-dot {
+    margin-top: 4px;
+  }
+  .stages a:hover strong {
+    text-decoration: underline;
+  }
+  .stages strong {
+    font-weight: 600;
+  }
+
+  /* ── Relations ── */
+  .sort {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 12px;
+    margin-top: 16px;
+    color: var(--clr-text-muted);
+  }
+  .relations {
+    list-style: none;
+  }
+  .relations li {
+    display: grid;
+    grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+    gap: 4px 28px;
+    padding: 13px 0;
+    border-top: 1px solid var(--clr-border-subtle);
+  }
+  .relations li > div {
+    color: var(--clr-text-muted);
+  }
+  .pair {
+    font-family: var(--mono);
+    font-size: 15px;
+    overflow-wrap: anywhere;
+  }
+  .pair a {
+    text-decoration: none;
+  }
+  .pair a:hover {
+    text-decoration: underline;
+  }
+  .pair .self {
+    color: var(--clr-text-muted);
+  }
+  .relations code {
+    display: block;
+    color: var(--clr-text);
+    overflow-wrap: anywhere;
+  }
+  .condition {
+    color: var(--clr-warning);
+  }
+  .from-stage {
+    font-size: 14px;
+  }
+
+  .views {
+    margin: 14px 0;
   }
   .graph-wrap {
-    position: relative;
+    border: 1px solid var(--clr-border);
+    border-radius: 8px;
+    overflow: hidden;
   }
   .graph-toolbar {
-    position: absolute;
-    top: 10px;
-    left: 10px;
-    right: 10px;
-    z-index: 20;
     display: flex;
-    align-items: center;
-    gap: 12px;
     flex-wrap: wrap;
-    padding: 8px 12px;
-    /* solid bar (DESIGN.md: not floating glass; light mode = solid) */
-    background: var(--toolbar-bg);
-    border: 1px solid var(--toolbar-bd);
-    border-radius: var(--r-md, 10px);
-    box-shadow: var(--elevation-raised, 0 1px 2px rgba(1, 4, 9, 0.4));
+    align-items: center;
+    gap: 8px 24px;
+    padding: 10px 14px;
+    border-bottom: 1px solid var(--clr-border-subtle);
   }
-  .mod-select-label {
+  .graph-toolbar label,
+  .method-controls label {
     display: flex;
-    flex-direction: row;
     align-items: center;
-    gap: 6px;
+    gap: 9px;
+    min-height: 40px;
+    white-space: nowrap;
   }
-  .mod-select-label .mini {
-    font-size: 10px;
-    font-weight: 700;
-    text-transform: uppercase;
-    letter-spacing: 0.06em;
-    color: var(--clr-text-muted);
+  .graph-toolbar select {
+    width: auto;
+    min-height: 40px;
   }
-  .mod-select {
-    background: var(--clr-surface-raised);
-    color: var(--clr-text);
-    color-scheme: inherit;
-    border: 1px solid var(--clr-border);
-    border-radius: var(--r-sm, 6px);
-    padding: 6px 10px;
-    font-size: 13px;
-    min-width: 140px;
-    cursor: pointer;
+  input[type='checkbox'] {
+    width: 18px;
+    height: 18px;
+    margin: 0;
+    accent-color: var(--clr-border-accent);
   }
-  /* ── mobile: keep the toolbar a single slim swipe row over the canvas ── */
-  @media (max-width: 700px) {
-    .graph-toolbar { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; -ms-overflow-style: none; }
-    .graph-toolbar::-webkit-scrollbar { display: none; }
-    .mod-select { min-width: 120px; }
-  }
-  .plumb-toggle {
-    display: inline-flex;
+
+  .method-controls {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 200px auto;
+    gap: 10px 16px;
     align-items: center;
-    gap: 6px;
-    font-size: 12px;
-    color: var(--clr-text-muted);
-    cursor: pointer;
-    margin-left: auto;
+    margin: 16px 0 8px;
   }
-  .graph-status {
-    position: absolute;
-    bottom: 10px;
-    right: 12px;
-    z-index: 20;
-    padding: 4px 10px;
-    color: var(--clr-text-muted);
-    background: var(--toolbar-status-bg);
-    border: 1px solid var(--toolbar-bd);
-    border-radius: 6px;
-    pointer-events: none;
+
+  @media (max-width: 960px) {
+    .back {
+      padding: 4px 0 12px;
+    }
+    nav {
+      display: flex;
+      gap: 8px;
+      margin: 0 -16px;
+      padding: 2px 16px;
+      overflow-x: auto;
+      scrollbar-width: none;
+    }
+    nav button {
+      flex: none;
+      min-height: 44px;
+      border: 1px solid var(--clr-border);
+    }
+    nav button[aria-current] {
+      background: none;
+      font-weight: inherit;
+    }
   }
-  .graph-fallback {
-    padding: 24px;
-    text-align: center;
-    color: var(--clr-text-faint);
-    border: 1px dashed var(--clr-border);
-    border-radius: var(--r-md, 10px);
+  @media (max-width: 720px) {
+    /* each row reads as: name and type, what it holds, where it points */
+    table,
+    tbody {
+      display: block;
+    }
+    thead tr {
+      display: flex;
+      gap: 4px 14px;
+      overflow-x: auto;
+      scrollbar-width: none;
+    }
+    thead {
+      display: block;
+    }
+    th button {
+      min-height: 44px;
+      padding: 0;
+    }
+    tbody tr {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) fit-content(50%);
+      gap: 3px 14px;
+      padding: 13px 0;
+      border-top: 1px solid var(--clr-border-subtle);
+    }
+    td,
+    td.key,
+    td.target {
+      width: auto;
+      padding: 0;
+      border: 0;
+      grid-column: 1 / -1;
+    }
+    td.key {
+      grid-column: 1;
+      grid-row: 1;
+    }
+    td.type {
+      grid-column: 2;
+      grid-row: 1;
+      width: auto;
+      font-size: 14px;
+    }
+    .methods td.type {
+      grid-column: 1 / -1;
+      grid-row: auto;
+    }
+    .target:empty {
+      display: none;
+    }
+    .target a::before {
+      content: '→ ';
+    }
+    .relations li {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .actions .btn {
+      flex: 1 1 auto;
+    }
+    .method-controls {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .seg button {
+      padding: 0 11px;
+    }
   }
-  :global(html.light) .mod-pill:hover { background: rgba(0,0,0,0.05); }
 </style>

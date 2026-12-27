@@ -3,6 +3,8 @@
   import { canonicalModule, missingTableIssueUrl } from '$lib/utils'
   import { tableHref } from '$lib/tablePages'
   import { page } from '$app/stores'
+  import CodeName from '$lib/components/CodeName.svelte'
+  import ScrollTop from '$lib/components/ScrollTop.svelte'
 
   // Build a lookup: tableName → [{flowId, flowTitle, stageId, stageTitle}]
   // Done inline (not via +page.js) to avoid Svelte 5 legacy-mode prop issues.
@@ -23,167 +25,290 @@
   let searchQuery = ''
   let moduleFilter = 'All'
 
-  // allTableNames (imported) is the union of flow-stage tables and standalone tableDefs —
-  // see flows.ts. Reference-only rows carry no stage usage, so every read of
-  // tableUsageIndex must tolerate undefined.
+  // Back from a table page returns to the same search
+  export const snapshot = {
+    capture: () => ({ searchQuery, moduleFilter }),
+    restore: (saved) => ({ searchQuery, moduleFilter } = saved),
+  }
 
-  // Canonical module names for filter pills (≤8 clean names instead of 54 raw CDM strings)
-  $: moduleOptions = [
-    'All',
-    ...Array.from(
-      new Set(Object.values(tableDefs).map((def) => canonicalModule(def.module)).filter(Boolean))
-    ).sort(),
-  ]
+  const moduleOf = (name) => canonicalModule(tableDefs[name]?.module)
+  const moduleOptions = ['All', ...new Set(allTableNames.map(moduleOf).filter(Boolean))].sort((a, b) =>
+    a === 'All' ? -1 : b === 'All' ? 1 : a.localeCompare(b)
+  )
 
-// Returns a label explaining why a table matched the query (or null if matched by name).
-// @param {string} tableName @param {string} queryLower
-  function matchReason(tableName, queryLower) {
+  /**
+   * Where the query was found. Names rank first, then descriptions, then fields.
+   * @param {string} tableName @param {string} queryLower
+   * @returns {{ rank: number, reason: string } | null}
+   */
+  function matchOf(tableName, queryLower) {
+    const nameLower = tableName.toLowerCase()
+    if (nameLower.startsWith(queryLower)) return { rank: 0, reason: '' }
+    if (nameLower.includes(queryLower)) return { rank: 1, reason: '' }
     const tableDef = tableDefs[tableName]
-    if (tableName.toLowerCase().includes(queryLower)) return null // name match — no label needed
-    if (tableDef?.description?.toLowerCase().includes(queryLower)) return 'description'
-    if (tableDef?.fields?.some((field) => field.name.toLowerCase().includes(queryLower))) return 'field name'
-    if (tableDef?.fields?.some((field) => field.note.toLowerCase().includes(queryLower))) return 'field note'
+    if (tableDef?.description?.toLowerCase().includes(queryLower)) return { rank: 2, reason: 'description' }
+    const field = tableDef?.fields?.find((f) => f.name.toLowerCase().includes(queryLower))
+    if (field) return { rank: 3, reason: `field ${field.name}` }
+    const noted = tableDef?.fields?.find((f) => f.note.toLowerCase().includes(queryLower))
+    if (noted) return { rank: 4, reason: `note on field ${noted.name}` }
     return null
   }
 
-// Returns true if the table matches the search query (name, description, field name, or field note).
-// Single source of truth — used by both the results filter and matchReason.
-// @param {string} tableName @param {string} queryLower
-  function tableMatchesQuery(tableName, queryLower) {
-    if (tableName.toLowerCase().includes(queryLower)) return true
-    const tableDef = tableDefs[tableName]
-    if (tableDef?.description?.toLowerCase().includes(queryLower)) return true
-    if (tableDef?.fields?.some((field) => field.name.toLowerCase().includes(queryLower))) return true
-    if (tableDef?.fields?.some((field) => field.note.toLowerCase().includes(queryLower))) return true
-    return false
-  }
-
-  $: searchResults =
-    searchQuery.trim().length < 2
-      ? []
-      : allTableNames.filter((name) => tableMatchesQuery(name, searchQuery.trim().toLowerCase()))
-
-  $: allTables = searchQuery.trim().length < 2 ? allTableNames : []
-
-  $: filteredTables =
-    moduleFilter === 'All'
-      ? allTables
-      : allTables.filter((name) => canonicalModule(tableDefs[name]?.module) === moduleFilter)
+  $: query = searchQuery.trim()
+  $: searching = query.length >= 2
+  $: found = searching
+    ? allTableNames
+        .map((name) => ({ name, ...matchOf(name, query.toLowerCase()) }))
+        .filter((row) => row.rank !== undefined)
+        .sort((a, b) => a.rank - b.rank)
+    : allTableNames.map((name) => ({ name, rank: 0, reason: '' }))
+  $: rows = moduleFilter === 'All' ? found : found.filter((row) => moduleOf(row.name) === moduleFilter)
+  $: counts = found.reduce((sum, row) => {
+    const mod = moduleOf(row.name)
+    if (mod) sum[mod] = (sum[mod] ?? 0) + 1
+    return sum
+  }, { All: found.length })
 </script>
 
 <svelte:head>
   <title>Table Reference · FnO Navigator</title>
 </svelte:head>
 
-<header class="hero">
-  <div>
-    <p class="eyebrow">Dynamics 365 Finance &amp; Operations</p>
-    <h2>Table Reference</h2>
-    <p class="lede">
-      Look up any D365FO table to see which business processes reference it, what fields link tables
-      together, and where to find documentation.
-    </p>
-  </div>
-  <div class="controls">
-    <div class="search search-standalone">
-      <label for="table-search">Search table / entity name</label>
-      <input
-        id="table-search"
-        type="text"
-        placeholder="e.g. SalesTable, CustTrans, InventTrans"
-        bind:value={searchQuery}
-      />
-      <a
-        class="report-missing"
-        target="_blank"
-        rel="noopener"
-        href={missingTableIssueUrl(
-          searchQuery.trim().length >= 2 ? searchQuery.trim() : '<table name>',
-          `/tables (${$page.url.href})`
-        )}
-      >Can't find it? Report a missing table</a>
-    </div>
-  </div>
+<header>
+  <h1>Tables</h1>
+  <p class="lede">What each table holds, its fields, and the process stages that use it.</p>
 </header>
 
-<section class="tables-section">
-  {#if searchResults.length > 0}
-    <div class="section-heading">{searchResults.length} result{searchResults.length !== 1 ? 's' : ''}</div>
-    <div class="table-results">
-      {#each searchResults as tableName}
-        {@const usages = tableUsageIndex[tableName] ?? []}
-        {@const tableDef = tableDefs[tableName]}
-        {@const reason = matchReason(tableName, searchQuery.trim().toLowerCase())}
-        <div class="table-result-group">
-          <div class="table-result-header">
-            <a href={tableHref(tableName)} class="table-name">{tableName}</a>
-            {#if tableDef}
-              {@const mod = canonicalModule(tableDef.module)}
-              {#if mod}
-                <span
-                  class="pill"
-                  data-module={mod}
-                  title={tableDef.module}
-                  style="background: var(--mod-clr-bg, var(--clr-border)); color: var(--mod-clr, var(--clr-blue-strong)); border: 1px solid var(--mod-clr-border, transparent);"
-                >{mod}</span>
-              {/if}
-              <span class="mini">{tableDef.description}</span>
-            {/if}
-            {#if reason}
-              <span class="match-reason">matched {reason}</span>
-            {/if}
-          </div>
-          <div class="table-usages">
-            {#each usages as usage}
-              <a href="/flow/{usage.flowId}/{usage.stageId}" class="table-usage">
-                <span class="pill">{usage.flowTitle}</span>
-                <span>{usage.stageTitle}</span>
-              </a>
-            {/each}
-          </div>
-        </div>
-      {/each}
-    </div>
-  {:else if searchQuery.trim().length >= 2}
-    <div class="empty">No tables match "{searchQuery.trim()}".
-      <a target="_blank" rel="noopener" href={missingTableIssueUrl(searchQuery.trim(), `/tables (${$page.url.href})`)}>Report missing table</a>
-    </div>
-  {:else}
-    <div class="module-filter-row">
+<div class="with-rail">
+  <div class="rail">
+    <p class="field-label" id="module-label">Module</p>
+    <div class="modules" role="group" aria-labelledby="module-label">
       {#each moduleOptions as moduleOption}
         <button
-          class="mod-pill"
-          class:active={moduleFilter === moduleOption}
-          aria-pressed={moduleFilter === moduleOption}
+          type="button"
           data-module={moduleOption !== 'All' ? moduleOption : undefined}
+          aria-pressed={moduleFilter === moduleOption}
           on:click={() => (moduleFilter = moduleOption)}
-        >{#if moduleOption !== 'All'}<span class="dot"></span>{/if}{moduleOption}</button>
+        >
+          {#if moduleOption !== 'All'}<i class="line-dot"></i>{/if}
+          <span>{moduleOption}</span>
+          <small>{counts[moduleOption] ?? 0}</small>
+        </button>
       {/each}
     </div>
-    <div class="section-heading">
-      {filteredTables.length} table{filteredTables.length !== 1 ? 's' : ''}
-      {moduleFilter !== 'All' ? ` in ${moduleFilter}` : ''}
-    </div>
-    <div class="table-browse-grid">
-      {#each filteredTables as tableName}
-        {@const tableDef = tableDefs[tableName]}
-        {@const usages = tableUsageIndex[tableName] ?? []}
-        <a href={tableHref(tableName)} class="table-browse-item">
-          <span class="table-name-sm">{tableName}</span>
-          {#if tableDef}
-            <span class="mini">{tableDef.description}</span>
-            {#if usages.length === 0}
-              <span class="mini usage-count">reference only</span>
-            {/if}
-          {:else}
-            <span class="mini usage-count"
-              >{usages.length} stage{usages.length !== 1
-                ? 's'
-                : ''}</span
-            >
-          {/if}
-        </a>
-      {/each}
-    </div>
-  {/if}
-</section>
+  </div>
+
+  <div>
+    <label class="field-label" for="table-search">Search by table, field or description</label>
+    <input
+      id="table-search"
+      class="input"
+      type="search"
+      placeholder="SalesTable, CustAccount, exchange rate"
+      autocomplete="off"
+      spellcheck="false"
+      bind:value={searchQuery}
+    />
+
+    {#if rows.length}
+      <p class="count" role="status">
+        {rows.length} table{rows.length !== 1 ? 's' : ''}{moduleFilter !== 'All' ? ` in ${moduleFilter}` : ''}{searching ? ` for “${query}”` : ''}
+      </p>
+      <ul class="rows">
+        {#each rows as { name, reason } (name)}
+          {@const mod = moduleOf(name)}
+          {@const usages = tableUsageIndex[name] ?? []}
+          <li data-module={mod}>
+            <div class="name">
+              <a href={tableHref(name)} class="mono"><CodeName {name} /></a>
+              {#if mod}<span class="line-name" title={tableDefs[name]?.module}>{mod}</span>{/if}
+            </div>
+            <div>
+              {#if tableDefs[name]}<p>{tableDefs[name].description}</p>{/if}
+              {#if reason}<p class="mini">Found in the {reason}</p>{/if}
+              {#if searching && usages.length}
+                <p class="usages">
+                  {#each usages as usage}
+                    <a href="/flow/{usage.flowId}/{usage.stageId}">{usage.flowTitle}: {usage.stageTitle}</a>
+                  {/each}
+                </p>
+              {:else}
+                <p class="mini">
+                  {usages.length ? `Used in ${usages.length} stage${usages.length !== 1 ? 's' : ''}` : 'Reference only, not used in a stage'}
+                </p>
+              {/if}
+            </div>
+          </li>
+        {/each}
+      </ul>
+    {:else}
+      <div class="empty" role="status">
+        <p>No table matches “{query}”{moduleFilter !== 'All' ? ` in ${moduleFilter}` : ''}.</p>
+        {#if found.length}
+          <button type="button" class="btn" on:click={() => (moduleFilter = 'All')}>
+            Show {found.length} in all modules
+          </button>
+        {/if}
+      </div>
+    {/if}
+    <p class="report">
+      <a
+        target="_blank"
+        rel="noopener"
+        href={missingTableIssueUrl(searching ? query : '<table name>', `/tables (${$page.url.href})`)}
+      >Can't find it? Report a missing table</a>
+    </p>
+  </div>
+</div>
+
+<ScrollTop />
+
+<style>
+  header {
+    margin-bottom: 32px;
+  }
+  header .lede {
+    margin-top: 10px;
+  }
+  .modules {
+    display: grid;
+  }
+  .modules button {
+    display: flex;
+    align-items: center;
+    gap: 11px;
+    min-height: 40px;
+    padding: 0 12px;
+    border: 0;
+    border-radius: var(--r);
+    background: none;
+    text-align: left;
+  }
+  .modules button:first-child {
+    padding-left: 35px;
+  }
+  .modules button:hover {
+    background: var(--clr-surface);
+  }
+  .modules button[aria-pressed='true'] {
+    background: var(--clr-surface-raised);
+    font-weight: 700;
+  }
+  .modules small {
+    margin-left: auto;
+    color: var(--clr-text-muted);
+    font-size: 14px;
+    font-weight: 400;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .count {
+    margin: 18px 0 10px;
+    color: var(--clr-text-muted);
+  }
+  .rows {
+    list-style: none;
+  }
+  .rows li {
+    position: relative;
+    display: grid;
+    grid-template-columns: minmax(0, 270px) minmax(0, 1fr);
+    gap: 4px 28px;
+    padding: 15px 12px;
+    margin: 0 -12px;
+    border-top: 1px solid var(--clr-border-subtle);
+    content-visibility: auto;
+    contain-intrinsic-size: auto 84px;
+  }
+  .rows li:hover {
+    background: var(--clr-surface);
+  }
+  .name a {
+    text-decoration: none;
+  }
+  /* the whole row opens the table */
+  .name a::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+  }
+  .name .line-name {
+    display: flex;
+    margin-top: 5px;
+    color: var(--clr-text-muted);
+    font-size: 14px;
+    font-weight: 400;
+  }
+  .rows .mini {
+    margin-top: 3px;
+  }
+  .usages {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 18px;
+    margin-top: 6px;
+    font-size: 15px;
+  }
+  .usages a {
+    position: relative;
+    z-index: 1;
+  }
+  .empty {
+    display: grid;
+    justify-items: start;
+    gap: 14px;
+    margin-top: 18px;
+    padding: 24px;
+    border-radius: 8px;
+    background: var(--clr-surface);
+  }
+  .report {
+    margin-top: 22px;
+  }
+
+  @media (max-width: 960px) {
+    header {
+      margin-bottom: 20px;
+    }
+    .rail .field-label {
+      display: none;
+    }
+    .modules {
+      display: flex;
+      gap: 8px;
+      margin: 0 -16px;
+      padding: 2px 16px;
+      overflow-x: auto;
+      scrollbar-width: none;
+    }
+    .modules button,
+    .modules button:first-child {
+      flex: none;
+      min-height: 44px;
+      padding: 0 13px;
+      border: 1px solid var(--clr-border);
+    }
+  }
+  @media (max-width: 720px) {
+    .rows li {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .name {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 2px 14px;
+    }
+    .name .line-name {
+      margin-top: 0;
+    }
+    .usages {
+      gap: 0;
+      flex-direction: column;
+    }
+    .usages a {
+      padding: 9px 0;
+    }
+  }
+</style>
