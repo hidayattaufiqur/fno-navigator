@@ -54,3 +54,6 @@ jobs:
 
       - name: Relation graph joins and order
         run: node tests/relation-graph.mjs
+
+      - name: Problem search answers real questions
+        run: node tests/problem-search.mjs
