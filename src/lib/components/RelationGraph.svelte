@@ -299,6 +299,7 @@
         <g
           transform="translate({pos.x - SATELLITE_NODE_W / 2}, {pos.y - SATELLITE_NODE_H / 2})"
           role="button"
+          aria-disabled={!tableHref(satelliteName)}
           aria-label={tableHref(satelliteName) ? `View ${satelliteName} table reference` : `${satelliteName}, no page yet`}
           tabindex="0"
           style="cursor: {tableHref(satelliteName) ? 'pointer' : 'default'};"
