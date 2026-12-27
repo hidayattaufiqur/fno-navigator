@@ -4,7 +4,8 @@
  * give it a direction only when something proves it.
  */
 
-const FIELD_PAIR = /^([^.]+)\.(\S+) [→=] ([^.]+)\.(\S+)$/
+// a documented pair may end in a remark: `A.X → B.Y (after posting)`
+const FIELD_PAIR = /^([^.]+)\.(\S+) [→=] ([^.]+)\.(\S+)(?: \(.*\))?$/
 
 const isRecId = (field) => field.toLowerCase() === 'recid'
 

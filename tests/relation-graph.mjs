@@ -38,6 +38,8 @@ const none = () => false
   assert.deepEqual(rows.map((row) => row.fields), [['SalesTable.SalesId = SalesLine.InventRefId'], ['SalesTable.CustAccount → CustTable.AccountNum']], 'a list shows every schema join once and skips the documented one (schemaOnlyJoins)')
   assert.equal(rows[1].badge, 'only for customers', 'a condition on a join must stay with it')
   assert.deepEqual(schemaOnlyJoins(mirrored('SalesTable', 'SalesId', 'SalesLine', 'SalesId'), documented, none), [], 'nothing is left when all joins are documented')
+  const withRemark = [{ from: 'LedgerJournalTrans', to: 'CustTrans', fields: ['LedgerJournalTrans.Voucher → CustTrans.Voucher (after posting)'] }]
+  assert.deepEqual(schemaOnlyJoins(mirrored('LedgerJournalTrans', 'Voucher', 'CustTrans', 'Voucher'), withRemark, none), [], 'a remark after a documented join must not bring it back as a schema join (FIELD_PAIR)')
 }
 {
   const names = ['A', 'B', 'C', 'D', 'E', 'F']
