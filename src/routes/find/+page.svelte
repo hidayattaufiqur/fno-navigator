@@ -41,6 +41,8 @@
   // the generated verification graph is present; anything else means this build
   // has only the public seed map and must use the legacy scorer.
   let graphStatus = 'idle'
+  // A search started earlier would be answered by the legacy scorer.
+  let engineReady = Promise.resolve()
   // Default minimum join is B, not A. A-only hid too many real relations: 54% of
   // the 719 header→line hops are tier C or D, so a strict A default deleted
   // genuine answers and left detours. D brought back the cartesian bait
@@ -220,6 +222,15 @@
 
   // Reads ?from=&to= on first load and kicks off a search if both are valid.
   onMount(() => {
+    // Cohorts first (so the story profile has its stage adjacency), then the
+    // artifact. A 404 is a normal state for a public clone, not an error.
+    const { cohorts, stages, scope } = buildFlowScope()
+    setFlowCohorts(cohorts)
+    setFlowStages(stages)
+    engineScope = scope
+    engineReady = Promise.all([loadCanonical(), loadGraph()]).then(() => {
+      graphStatus = graphLoadState.status
+    })
     const from = $page.url.searchParams.get('from')
     const to = $page.url.searchParams.get('to')
     if (from && to) {
@@ -245,16 +256,6 @@
     if (sp.has('graph')) {
       try { localStorage.setItem('graphEnabled', sp.get('graph') === '1' ? '1' : '0') } catch {}
     }
-    // Cohorts first (so the story profile has its stage adjacency), then the
-    // artifact. A 404 is a normal state for a public clone, not an error.
-    const { cohorts, stages, scope } = buildFlowScope()
-    setFlowCohorts(cohorts)
-    setFlowStages(stages)
-    engineScope = scope
-    loadCanonical()
-    loadGraph().then(() => {
-      graphStatus = graphLoadState.status
-    })
     graphOn = resolveGraphFlag()
     replayQueue = hydrateFromParams(sp)
   })
@@ -631,6 +632,7 @@
     }
 
     searchState = 'running'
+    await engineReady
     await new Promise((resolve) => setTimeout(resolve, 0))
     // Which engine answers. The tiered engine needs the generated graph; a public
     // clone has only the MIT seed map, so it falls back to the legacy scorer.
