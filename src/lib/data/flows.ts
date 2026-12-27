@@ -122,11 +122,11 @@ export const flows: Flow[] = [
           'A zero credit limit blocks only when CustTable.MandatoryCreditLimit = Yes — an unset limit is not a zero-limit block',
           'Price/discount agreement not active for the quote date — wrong price pulled',
           'Expiry date not set — quote stays open indefinitely',
-          'A quotation line with a negative quantity does create an InventTrans row, but at status QuotationIssue / QuotationReceipt \u2014 it is not a reservation (no ReservPhysical/ReservOrdered).'],
+          'A quotation line for a stocked item writes an InventTrans row with status Quotation issue. It reserves nothing'],
         prerequisites: ['Customer account (CustTable)', 'Price/discount agreement (optional)'],
-        tables: ['SalesQuotationTable', 'SalesQuotationLine', 'CustTable', 'PriceDiscTable', 'PriceDiscAdmTrans'],
+        tables: ['SalesQuotationTable', 'SalesQuotationLine', 'CustTable', 'PriceDiscTable', 'PriceDiscAdmTrans', 'InventTrans'],
         impact: {
-          creates: ['SalesQuotationTable', 'SalesQuotationLine'],
+          creates: ['SalesQuotationTable', 'SalesQuotationLine', 'InventTrans'],
           doesNot: ['SalesTable', 'CustTrans'],
         },
         relations: [
@@ -152,7 +152,7 @@ export const flows: Flow[] = [
             from: 'PriceDiscAdmTrans',
             to: 'PriceDiscTable',
             fields: ['PriceDiscAdmTrans.PriceDiscTableRef → PriceDiscTable.RecId'],
-            note: 'Active trade-agreement lines are stored in PriceDiscAdmTrans; PriceDiscTableRef is the actual reference to the price/discount journal source row',
+            note: 'Active trade agreements are in PriceDiscTable. PriceDiscAdmTrans is the journal line they were posted from, and it points to the active row',
           },
         ],
         approvals: ['Quote approval workflow'],
@@ -177,6 +177,7 @@ export const flows: Flow[] = [
           'Delivery terms or mode of delivery not set on the order',
           'InventDim mismatch: site/warehouse required fields not defaulted',
           'SalesTable.InvoiceAccount ≠ CustAccount — the invoice goes to a different customer than the order',
+          'A line for a stocked item writes InventTrans with status On order as soon as it is saved, before any reservation',
         ],
         prerequisites: ['Released product (InventTable)', 'Site and warehouse configured'],
         tables: ['SalesTable', 'SalesLine', 'CustTable', 'InventDim', 'InventTable', 'AgreementHeader', 'AgreementLine', 'SalesAgreementHeader', 'InventTrans'],
@@ -239,7 +240,7 @@ export const flows: Flow[] = [
         ],
         pitfalls: [
           'CustTable.Blocked, CreditMax, MandatoryCreditLimit and CreditRating determine whether confirmation or posting is held — a configured credit check, not a manual approval on every order',
-          'Confirmation posting is skipped when the order is already confirmed — CustConfirmJour holds one row per confirmation posting, not one per order',
+          'Confirming again adds a new CustConfirmJour row, so an order can have several confirmations: take the latest one',
         ],
         prerequisites: ['Sales order created', 'Confirmation print/Posting setup (Print management)'],
         tables: ['SalesTable', 'CustConfirmJour', 'CustConfirmTrans', 'CustConfirmSalesLink'],
@@ -286,11 +287,11 @@ export const flows: Flow[] = [
           'Reservation hierarchy blocks batch/serial from being auto-reserved',
           'Wave template or work template not configured for the warehouse',
           'Location directive not covering the item type or zone',
-          'Packing slip updates the existing InventTrans row (OnOrder \u2192 Deducted) rather than inserting another, unless a partial delivery splits it.'],
+          'The packing slip moves the existing InventTrans row to Deducted; reservation and picking changed its status before. Only a partial delivery splits the row'],
         prerequisites: ['Location directives', 'Work templates', 'Wave templates'],
         tables: ['WHSWorkTable', 'WHSWorkLine', 'WHSShipmentTable', 'WHSLoadTable', 'InventTrans', 'InventTransOrigin', 'WMSPickingRoute', 'CustPackingSlipJour', 'CustPackingSlipTrans', 'CustPackingSlipVersion', 'InventTransPosting'],
         impact: {
-          creates: ['CustPackingSlipJour', 'CustPackingSlipTrans', 'CustPackingSlipVersion', 'InventTransPosting'],
+          creates: ['WHSLoadTable', 'WHSShipmentTable', 'WHSWorkTable', 'WHSWorkLine', 'CustPackingSlipJour', 'CustPackingSlipTrans', 'CustPackingSlipVersion', 'InventTransPosting'],
           doesNot: ['CustInvoiceJour', 'CustTrans'],
         },
         relations: [
@@ -377,8 +378,8 @@ export const flows: Flow[] = [
         prerequisites: ['Customer posting profiles', 'Sales tax codes and groups'],
         tables: ['CustInvoiceJour', 'CustInvoiceTrans', 'CustInvoiceTable', 'CustInvoiceLine', 'CustTrans', 'TaxTrans', 'GeneralJournalEntry', 'GeneralJournalAccountEntry', 'SubledgerVoucherGeneralJournalEntry', 'SpecTrans', 'TaxTable', 'TaxGroupHeading', 'TaxItemGroupHeading'],
         impact: {
-          creates: ['CustInvoiceJour', 'CustInvoiceTrans', 'CustTrans', 'TaxTrans'],
-          doesNot: ['CustInvoiceTable', 'CustInvoiceLine', 'CustSettlement', 'GeneralJournalEntry', 'VendTrans'],
+          creates: ['CustInvoiceJour', 'CustInvoiceTrans', 'CustTrans', 'TaxTrans', 'SubledgerVoucherGeneralJournalEntry', 'GeneralJournalEntry', 'GeneralJournalAccountEntry'],
+          doesNot: ['CustSettlement', 'BankAccountTrans', 'VendTrans'],
         },
         relations: [
           {
@@ -472,11 +473,11 @@ export const flows: Flow[] = [
           },
         ],
         pitfalls: [
-          'ReturnDispositionCode drives what happens to the goods (credit only, scrap, replace) — it is disposition context, not a table link',
-          'A credit note is a posted CustInvoiceJour row with IsCorrection set and ReversedRecId pointing at the original invoice — not a delete of the original',
+          'The disposition code on the line decides what happens to the goods, such as credit only, scrap or replace',
+          'The credit note of a return order is a new CustInvoiceJour row with negative amounts. ReversedRecId stays empty; it is filled only when a posted free text invoice is canceled',
         ],
         prerequisites: ['Return reason codes', 'Original posted invoice (for a credit note)'],
-        tables: ['SalesTable', 'SalesLine', 'ReturnReasonCode', 'CustInvoiceJour', 'CustInvoiceTrans', 'CustTrans', 'CustSettlement', 'InventTrans', 'CustPackingSlipJour', 'CustPackingSlipTrans', 'InventTransPosting'],
+        tables: ['SalesTable', 'SalesLine', 'ReturnReasonCode', 'CustInvoiceJour', 'CustInvoiceTrans', 'CustTrans', 'CustSettlement', 'InventTrans', 'CustPackingSlipJour', 'CustPackingSlipTrans', 'InventTransPosting', 'ReturnDispositionCode'],
         impact: {
           creates: ['SalesTable', 'SalesLine', 'CustInvoiceJour', 'CustInvoiceTrans', 'CustTrans', 'InventTrans', 'CustPackingSlipJour', 'CustPackingSlipTrans'],
           doesNot: ['CustSettlement', 'VendTrans'],
@@ -492,7 +493,13 @@ export const flows: Flow[] = [
             from: 'CustInvoiceJour',
             to: 'CustInvoiceJour',
             fields: ['CustInvoiceJour.ReversedRecId → CustInvoiceJour.RecId'],
-            note: 'The credit note points back at the invoice it reverses; IsCorrection marks the posted correction and ReturnItemNum ties it to the returned line',
+            note: 'Filled when a posted free text invoice is canceled: the canceling invoice points to the original. A return order does not use it',
+          },
+          {
+            from: 'SalesLine',
+            to: 'ReturnDispositionCode',
+            fields: ['SalesLine.ReturnDispositionCodeId → ReturnDispositionCode.DispositionCodeId'],
+            note: 'What to do with the returned goods, set per line',
           },
         ],
       },
@@ -522,10 +529,10 @@ export const flows: Flow[] = [
           'Open-item state lives in CustTransOpen, not on CustTrans — CustTrans has Closed, there is no Open field',
         ],
         prerequisites: ['Bank account (BankAccountTable)', 'Method of payment'],
-        tables: ['CustTrans', 'CustTransOpen', 'CustSettlement', 'SpecTrans', 'LedgerJournalTable', 'LedgerJournalTrans', 'BankAccountTable', 'BankAccountTrans', 'CashDisc'],
+        tables: ['CustTrans', 'CustTransOpen', 'CustSettlement', 'SpecTrans', 'LedgerJournalTable', 'LedgerJournalTrans', 'BankAccountTable', 'BankAccountTrans', 'CashDisc', 'SubledgerVoucherGeneralJournalEntry', 'GeneralJournalEntry'],
         impact: {
-          creates: ['CustSettlement', 'CustTrans', 'LedgerJournalTable', 'LedgerJournalTrans', 'BankAccountTrans', 'SpecTrans'],
-          doesNot: ['CustInvoiceJour', 'GeneralJournalEntry'],
+          creates: ['LedgerJournalTable', 'LedgerJournalTrans', 'SpecTrans', 'CustTrans', 'CustSettlement', 'BankAccountTrans', 'SubledgerVoucherGeneralJournalEntry', 'GeneralJournalEntry'],
+          doesNot: ['CustInvoiceJour', 'TaxTrans'],
         },
         relations: [
           {
@@ -602,12 +609,13 @@ export const flows: Flow[] = [
         pitfalls: [
           'Collection letter sequence or interest code not configured — the posting run produces nothing',
           'Overdue is derived from CustTransOpen.DueDate, not from the invoice date — payment terms decide when an item becomes delinquent',
+          'Creating a letter or interest note is not posting it. Posting adds a new CustTrans row for the interest or the letter fee, so the customer owes more',
         ],
         prerequisites: ['Collection letter sequences', 'Interest codes', 'Posting profiles'],
-        tables: ['CustTrans', 'CustTransOpen', 'CustCollectionLetterJour', 'CustInterestJour', 'CustInterest', 'PaymTerm'],
+        tables: ['CustTrans', 'CustTransOpen', 'CustCollectionLetterJour', 'CustInterestJour', 'CustInterest', 'PaymTerm', 'CustCollectionLetterTrans', 'CustInterestTrans'],
         impact: {
-          creates: ['CustCollectionLetterJour', 'CustInterestJour'],
-          doesNot: ['CustInvoiceJour', 'CustSettlement', 'CustTrans'],
+          creates: ['CustCollectionLetterJour', 'CustCollectionLetterTrans', 'CustInterestJour', 'CustInterestTrans', 'CustTrans'],
+          doesNot: ['CustInvoiceJour', 'CustSettlement'],
         },
         relations: [
           {
@@ -9008,6 +9016,80 @@ export const tableDefs: Record<string, TableDef> = {
     fields: [
       { name: "ServiceObjectGroup", type: "String", note: "Group id on each service object." },
       { name: "Description", type: "String", note: "Name of the group." },
+    ],
+  },
+
+  ReturnDispositionCode: {
+    name: "ReturnDispositionCode",
+    description: "A list of decisions for returned goods. The code is chosen per return line, often at arrival.",
+    module: "Sales and Marketing",
+    fields: [
+      { name: "DispositionCodeId", type: "String", note: "Code used on the return line." },
+      { name: "Description", type: "String", note: "Name of the code." },
+      { name: "DispositionAction", type: "Enum", note: "What the system does with the goods, such as credit only, scrap or replace." },
+    ],
+  },
+
+  CustCollectionLetterTrans: {
+    name: "CustCollectionLetterTrans",
+    description: "One overdue transaction on a collection letter; the letter itself is CustCollectionLetterJour.",
+    module: "Credit and Collections",
+    fields: [
+      { name: "CollectionLetterNum", type: "String", fkTarget: "CustCollectionLetterJour.CollectionLetterNum", note: "The letter this line is printed on." },
+      { name: "CustTransId", type: "Int64", fkTarget: "CustTrans.RecId", note: "The customer transaction that is overdue." },
+      { name: "CustTransOpenRecId", type: "Int64", note: "The open part of that transaction." },
+      { name: "AccountNum", type: "String", fkTarget: "CustTable.AccountNum", note: "Customer account." },
+      { name: "Invoice", type: "String", note: "Invoice number shown on the letter." },
+      { name: "DueDate", type: "Date", note: "Due date that was missed." },
+      { name: "RemainAmount", type: "Real", note: "Amount still open when the letter was made." },
+      { name: "CollectionLetterCode", type: "Enum", note: "Step in the letter sequence." },
+      { name: "CurrencyCode", type: "String", fkTarget: "Currency.CurrencyCode", note: "Currency of the open amount." },
+    ],
+  },
+
+  CustInterestTrans: {
+    name: "CustInterestTrans",
+    description: "One line of an interest note: the interest for one overdue transaction and period.",
+    module: "Credit and Collections",
+    fields: [
+      { name: "InterestNote", type: "String", fkTarget: "CustInterestJour.InterestNote", note: "The interest note this line belongs to." },
+      { name: "CustTransId", type: "Int64", fkTarget: "CustTrans.RecId", note: "The customer transaction that interest is charged on." },
+      { name: "Invoice", type: "String", note: "Invoice number of that transaction." },
+      { name: "DueDate", type: "Date", note: "Due date that was missed." },
+      { name: "CalcFrom", type: "Date", note: "First day the interest is counted from." },
+      { name: "InterestDays", type: "Int", note: "Number of days interest is charged for." },
+      { name: "InterestAmount", type: "Real", note: "Interest on this line." },
+      { name: "RemainAmount", type: "Real", note: "Open amount the interest is based on." },
+      { name: "CurrencyCode", type: "String", fkTarget: "Currency.CurrencyCode", note: "Currency of the line." },
+    ],
+  },
+
+  CustInterest: {
+    name: "CustInterest",
+    description: "One row defines a customer interest code used to calculate interest on overdue customer balances.",
+    module: "Accounts Receivable",
+    fields: [
+      { name: "InterestCode", type: "String", note: "Code identifying the customer interest setup." },
+      { name: "Txt", type: "String", note: "Description of the interest code." },
+      { name: "CustInterestType", type: "Enum", note: "Whether the interest code uses a single rate or multiple rates." },
+    ],
+  },
+
+  PaymTerm: {
+    name: "PaymTerm",
+    description: "One row is a terms of payment setup that sets due dates, payment method and payment schedule for customers and vendors.",
+    module: "Accounts Receivable",
+    fields: [
+      { name: "PaymTermId", type: "String", note: "Code identifying the terms of payment." },
+      { name: "Description", type: "String", note: "Description of the terms of payment." },
+      { name: "PaymMethod", type: "Enum", note: "How the due date is calculated, such as net days, current month or cut-off date." },
+      { name: "NumOfDays", type: "Int", note: "Number of days added to the due date." },
+      { name: "NumOfMonths", type: "Int", note: "Number of months added to the due date." },
+      { name: "CutOffDay", type: "Int", note: "Day of the month used as cut-off when the payment method uses a cut-off date." },
+      { name: "PaymDayId", type: "String", fkTarget: "PaymDay.PaymDayId", note: "Payment day that defines allowed payment dates." },
+      { name: "PaymSched", type: "String", fkTarget: "PaymSched.Name", note: "Payment schedule linked to the terms of payment." },
+      { name: "CustomerUpdateDueDate", type: "Enum", note: "How open customer due dates are updated when the terms change." },
+      { name: "VendorUpdateDueDate", type: "Enum", note: "How open vendor due dates are updated when the terms change." },
     ],
   },
 }
