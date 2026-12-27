@@ -4,11 +4,13 @@
   import { page } from '$app/stores'
   import { afterNavigate, goto } from '$app/navigation'
   import { flows, allTableNames, tableDefs } from '$lib/data/flows'
+  import { problemSearch } from '$lib/problemSearch'
 
   let search = ''
   let searchInput
   const STAGE_LIMIT = 6
   const TABLE_LIMIT = 8
+  const PROBLEM_LIMIT = 5
   let sidebarOpen = false
   let isLight = typeof document !== 'undefined'
     ? document.documentElement.classList.contains('light')
@@ -34,6 +36,12 @@
 
   const allStages = flows.flatMap((flow) => flow.stages.map((stage) => ({ flow, stage })))
 
+  const findProblems = problemSearch(
+    allStages.flatMap(({ flow, stage }) =>
+      stage.pitfalls.map((text) => ({ text, title: stage.title, item: { flow, stage } }))
+    )
+  )
+
   function findStages(q) {
     const byTitle = allStages.filter(({ stage }) => stage.title.toLowerCase().includes(q))
     const byMenu = allStages.flatMap(({ flow, stage }) => {
@@ -48,6 +56,10 @@
     const hits = allTableNames.filter((name) => name.toLowerCase().includes(q))
     const rank = (name) => (name.toLowerCase().startsWith(q) ? 0 : 1)
     return hits.sort((a, b) => rank(a) - rank(b) || a.length - b.length)
+  }
+
+  function problemHref({ item }) {
+    return `/flow/${item.flow.id}/${item.stage.id}#pitfalls`
   }
 
   function onSearchKeydown(e) {
@@ -77,6 +89,7 @@
   $: query = search.trim().toLowerCase()
   $: stageHits = query ? findStages(query) : []
   $: tableHits = query ? findTables(query) : []
+  $: problemHits = query ? findProblems(query) : []
   $: firstHit = !query
     ? null
     : filteredFlows.length
@@ -85,7 +98,9 @@
         ? `/flow/${stageHits[0].flow.id}/${stageHits[0].stage.id}`
         : tableHits.length
           ? `/tables/${tableHits[0]}`
-          : null
+          : problemHits.length
+            ? problemHref(problemHits[0])
+            : null
 
   $: filteredFlows =
     !query
@@ -148,11 +163,11 @@
     <div class="nav-search">
       <input
         type="text"
-        placeholder="Search…  ( / )"
+        placeholder="Table or problem ( / )"
         bind:value={search}
         bind:this={searchInput}
         on:keydown={onSearchKeydown}
-        aria-label="Search flows, stages, menu paths and tables"
+        aria-label="Search flows, stages, menu paths, tables and problems"
       />
       {#if search}
         <button class="nav-search-clear" on:click={() => (search = '')} aria-label="Clear search">
@@ -162,7 +177,7 @@
     </div>
 
     <div class="flow-list">
-      {#if groupedFlows.length === 0 && stageHits.length === 0 && tableHits.length === 0}
+      {#if groupedFlows.length === 0 && stageHits.length === 0 && tableHits.length === 0 && problemHits.length === 0}
         <div class="mini" style="padding: 8px 4px;">Nothing matches "{search}".</div>
       {:else}
         {#each groupedFlows as group}
@@ -215,6 +230,23 @@
             {/if}
           </div>
         {/if}
+        {#if problemHits.length}
+          <div class="flow-group">
+            <div class="flow-group-label">Problems</div>
+            {#each problemHits.slice(0, PROBLEM_LIMIT) as hit}
+              <a href={problemHref(hit)} data-module={hit.item.flow.module} title={hit.text}>
+                <span class="flow-list-dot"></span>
+                <div class="flow-list-text">
+                  <span class="problem-text">{hit.text}</span>
+                  <small>{hit.item.stage.title} · {hit.item.flow.title}</small>
+                </div>
+              </a>
+            {/each}
+            {#if problemHits.length > PROBLEM_LIMIT}
+              <div class="mini search-more">{problemHits.length - PROBLEM_LIMIT} more — keep typing</div>
+            {/if}
+          </div>
+        {/if}
       {/if}
     </div>
 
@@ -246,6 +278,14 @@
 
   .search-more { padding: 4px 8px; }
   .flow-list-text span { overflow-wrap: anywhere; }
+  .flow-list-text .problem-text {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 4;
+    line-clamp: 4;
+    overflow: hidden;
+    white-space: normal;
+  }
 
   .nav-link-count {
     margin-left: auto;

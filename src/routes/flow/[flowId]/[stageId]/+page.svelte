@@ -183,7 +183,7 @@
     {/if}
 
     {#if stage.pitfalls.length}
-      <div class="aside-card aside-pitfalls">
+      <div class="aside-card aside-pitfalls" id="pitfalls">
         <div class="card-label">⚠ Common Pitfalls</div>
         <ul>
           {#each stage.pitfalls as pitfall}
@@ -336,6 +336,9 @@
 </div>
 
 <style>
+  /* clears the fixed top bar on phones when a search result jumps here */
+  .aside-pitfalls { scroll-margin-top: 80px; }
+
   .impact-row {
     margin-bottom: 10px;
   }
