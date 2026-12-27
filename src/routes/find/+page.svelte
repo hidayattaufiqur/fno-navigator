@@ -21,6 +21,7 @@
     graphState,
     CANONICAL_MODULES,
     requestExpand,
+    NODE_CAP,
     setShowPlumbing,
     toggleModule,
     setAllModules,
@@ -407,26 +408,19 @@
     return out
   }
 
-  function pendingCount(t) {
-    const seen = new Set(liveNodes)
-    let n = 0
-    for (const e of structuredNeighbours(t)) {
-      const other = e.from === t ? e.to : e.from
-      if (!seen.has(other)) n += 1
-    }
-    return n
+  function newNeighbours(t) {
+    const others = new Set(structuredNeighbours(t).map((e) => (e.from === t ? e.to : e.from)))
+    return [...others].filter((x) => !liveNodes.has(x)).slice(0, NODE_CAP - liveNodes.size)
   }
 
   function doExpand() {
     const t = popTable
     if (!t || !sigmaApi) return closePop()
-    const cands = [...new Set(structuredNeighbours(t).map((e) => (e.from === t ? e.to : e.from)))].filter(
-      (x) => !liveNodes.has(x),
-    )
+    const cands = newNeighbours(t)
     const { accepted } = requestExpand(t, cands) // NODE_CAP enforced inside (ceiling 120)
     if (accepted.length === 0) return closePop()
     const acc = new Set(accepted)
-    accepted.forEach((x) => liveNodes.add(x))
+    liveNodes = new Set([...liveNodes, ...accepted])
     const edges = mergeStructuredEdges(
       structuredNeighbours(t).filter((e) => acc.has(e.from) || acc.has(e.to)),
       getSpecificityMap(),
@@ -442,13 +436,11 @@
     replaying = true
     for (const t of replayQueue) {
       if (liveNodes.has(t) || !getForwardMap()) continue
-      const cands = [...new Set(structuredNeighbours(t).map((e) => (e.from === t ? e.to : e.from)))].filter(
-        (x) => !liveNodes.has(x),
-      )
+      const cands = newNeighbours(t)
       const { accepted } = requestExpand(t, cands)
       if (accepted.length) {
         const acc = new Set(accepted)
-        accepted.forEach((x) => liveNodes.add(x))
+        liveNodes = new Set([...liveNodes, ...accepted])
         const edges = mergeStructuredEdges(
           structuredNeighbours(t).filter((e) => acc.has(e.from) || acc.has(e.to)),
           getSpecificityMap(),
@@ -1204,7 +1196,7 @@
             Show system fields
           </label>
           <span class="mini" role="status">
-            {slice.nodes.length} tables{slice.overflow > 0 ? `, ${slice.overflow} not shown` : ''}
+            {liveNodes.size} tables{slice.overflow > 0 ? `, ${slice.overflow} not shown` : ''}
           </span>
           <button type="button" class="btn hide-graph-btn" on:click={disableGraph}>Hide graph</button>
         </div>
@@ -1223,14 +1215,15 @@
           </ForceGraph3D>
           {#if popTable}
             {@const popModule = canonicalModule(tableDefs[popTable]?.module)}
+            {@const addable = newNeighbours(popTable).length}
             <div class="pop-card" style="left:{popPos.x}px; top:{popPos.y}px" role="dialog" aria-label="{popTable} actions">
               <button type="button" class="pop-x" on:click={closePop} aria-label="Close">✕</button>
               <strong class="mono">{popTable}</strong>
               <span class="line-name" data-module={popModule}>{popModule ?? 'Unknown'}</span>
               <div class="pop-actions">
                 <button type="button" class="btn" on:click={() => gotoTable(popTable)} disabled={!tableHref(popTable)}>Open table</button>
-                <button type="button" class="btn" on:click={doExpand} disabled={pendingCount(popTable) === 0}>
-                  Expand (+{pendingCount(popTable)})
+                <button type="button" class="btn" on:click={doExpand} disabled={addable === 0}>
+                  Expand (+{addable})
                 </button>
               </div>
             </div>

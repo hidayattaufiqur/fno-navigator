@@ -29,7 +29,8 @@
   // returns to this mount-time default.
   const DEFAULT_CAMERA = { x: 300, y: 225, z: 420 } // dist ≈ 563
   const CAMERA_LOOK_AT = { x: 0, y: 0, z: 0 }
-  const FIT_PAD = 120 // zoomToFit margin — breathing room after refit
+  const FIT_PAD = 24 // zoomToFit margin — breathing room after refit
+  const NAME_ALL_MAX = 40 // above this, only the hovered neighbourhood gets names
   const ZOOM_MIN_DIST = 40
   const ZOOM_MAX_DIST = 1500
   const ZOOM_EASE_MS = 320
@@ -105,13 +106,12 @@
     }
   }
 
-  function rebuildGraph(opts = {}) {
+  function rebuildGraph() {
     nodeObjs.clear()
     linkObjs.clear()
     Graph.graphData(graphDataOf())
     Graph.nodeThreeObject(buildNodeObject)
     Graph.linkMaterial(linkMaterialFor)
-    if (opts.fit) Graph.zoomToFit(opts.fitMs || 500, FIT_PAD)
     Graph.d3ReheatSimulation()
     applyHover(null)
   }
@@ -146,15 +146,13 @@
     const w = Math.min(g.measureText('X').width * 17 + 56, 480)
     g.font = '700 42px "0xProto", ui-monospace, monospace'
     const tw = Math.min(g.measureText(text).width + 56, 500)
-    g.fillStyle = 'rgba(3, 7, 17, 0.66)'
+    g.fillStyle = 'rgba(17, 21, 26, 0.94)'
     if (g.roundRect) {
       g.beginPath()
       g.roundRect((512 - tw) / 2, 14, tw, 100, 14)
       g.fill()
     }
-    g.shadowColor = accent
-    g.shadowBlur = 18
-    g.fillStyle = accent || '#dbe7ff'
+    g.fillStyle = '#ffffff'
     g.textAlign = 'center'
     g.textBaseline = 'middle'
     g.fillText(text, 256, 66)
@@ -163,6 +161,8 @@
     labelTexCache.set(key, tex)
     return tex
   }
+
+  const isNamed = (table) => table === centre || sliceNodes.length <= NAME_ALL_MAX
 
   function buildNodeObject(node) {
     const accent = node.color
@@ -192,18 +192,18 @@
     )
     halo.scale.setScalar(11)
     group.add(halo)
-    // holographic label — starts with a 1px dot texture (real texture swapped
-    // in only when the label is shown)
+    // label — a hidden one keeps a 1px dot texture until it is shown
     if (!dotTex) {
       const dc = document.createElement('canvas')
       dc.width = dc.height = 2
       dotTex = new THREE.CanvasTexture(dc)
     }
+    const named = isNamed(node.table)
     const label = new THREE.Sprite(
       new THREE.SpriteMaterial({
-        map: dotTex,
+        map: named ? labelTexture(node.table, accent) : dotTex,
         transparent: true,
-        opacity: 0,
+        opacity: named ? 1 : 0,
         depthWrite: false,
       }),
     )
@@ -242,8 +242,8 @@
       const isCtr = table === centre
       if (!hovered) {
         obj.halo.material.opacity = 0.85
-        obj.label.material.opacity = isCtr ? 1 : 0
-        if (isCtr) obj.label.material.map = labelTexture(table, obj.accent)
+        obj.label.material.opacity = isNamed(table) ? 1 : 0
+        if (isNamed(table)) obj.label.material.map = labelTexture(table, obj.accent)
         obj.core.material.emissiveIntensity = 1.1
         obj.core.scale.setScalar(1)
       } else if (table === hovered || isCtr || neighbors.has(table)) {
@@ -322,6 +322,7 @@
       .d3VelocityDecay(0.35)
       .d3AlphaDecay(0.06)
       .d3AlphaMin(0.008)
+      .warmupTicks(100)
     // NOTE: no .d3ReheatSimulation() here — it calls resetCountdown() which flips
     // engineRunning=true before the debounced(1ms) graphData digest has assigned
     // state.layout, so the first tickFrame() hits `undefined.tick()` inside the rAF
@@ -354,9 +355,11 @@
     Graph.onNodeClick((node) => { if (node) { userView = true; onnodeclick(node.table) } })
     Graph.onBackgroundClick(() => applyHover(null))
     Graph.onEngineStop(() => {
-      // sim settled — refit so the final spread fits with margin (only if the
-      // user hasn't steered the camera meanwhile)
-      if (Graph && !userView) Graph.zoomToFit(600, FIT_PAD)
+      // sim settled: fit once the engine has moved the node objects, one frame
+      // later (only if the user hasn't steered the camera meanwhile)
+      requestAnimationFrame(() => {
+        if (Graph && !userView) Graph.zoomToFit(600, FIT_PAD)
+      })
     })
     if (tooltip) Graph.onLinkHover((link) => { link ? showTip(link) : (tip = null) })
 
@@ -404,9 +407,6 @@
     phase = 'ready'
     prevSig = sliceSig()
     setTimeout(() => {
-      if (Graph) {
-        Graph.zoomToFit(600, FIT_PAD)
-      }
       if (!readyNotified) { readyNotified = true; onready() }
     }, 400)
   })
@@ -482,7 +482,7 @@
     sliceEdges = nextEdges.length ? nextEdges : sliceEdges
     prevSig = sliceSig()
     userView = false // fresh slice → auto-framing applies again
-    rebuildGraph({ fit: true })
+    rebuildGraph()
   }
 
   export function focusTable(table) {
@@ -539,7 +539,7 @@
     prevSig = sig
     sliceNodes = [...nodes]
     sliceEdges = [...edges]
-    rebuildGraph({ fit: true })
+    rebuildGraph()
   }
 
   onDestroy(() => {
@@ -577,7 +577,7 @@
     <div class="zoom-group" role="group" aria-label="Graph zoom controls">
       <button class="zoom-btn" data-testid="zoom-in" aria-label="Zoom in" on:click={() => zoomBy(1 / 1.5)}>+</button>
       <button class="zoom-btn" data-testid="zoom-out" aria-label="Zoom out" on:click={() => zoomBy(1.5)}>−</button>
-      <button class="zoom-btn" data-testid="zoom-reset" aria-label="Reset view" on:click={zoomReset}>⤢</button>
+      <button class="zoom-btn" data-testid="zoom-reset" aria-label="Reset view" on:click={zoomReset}><svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><path d="M2 6V2h4M10 2h4v4M14 10v4h-4M6 14H2v-4" /></svg></button>
     </div>
     {#if phase === 'loading'}
       <div class="mini loading-mini" aria-busy="true">
@@ -724,6 +724,7 @@
   }
   .sg-chip-plumbing { color: var(--clr-text-faint); border-style: dashed; }
 
+  :global(html.light) .fg3d-container :global(.starfield-canvas) { display: none; }
   :global(html.light) .mini {
     background: rgba(246, 248, 250, 0.55);
   }
