@@ -1,5 +1,8 @@
 <script>
   import { goto } from '$app/navigation'
+  import { joinEdges } from '$lib/graph/joinEdges'
+  import { orbitOrder } from '$lib/graph/orbitOrder'
+  import { tableDefs } from '$lib/data/flows'
 
   /** @type {string} */
   let { tableName, relations } = $props()
@@ -148,30 +151,27 @@
 
   // ── Derived graph data ─────────────────────────────────────────────────────
 
-  // Unique satellite tables (connected, not the current one)
-  let satellites = $derived(
-    [...new Set(relations.flatMap((rel) => [rel.from, rel.to]).filter((t) => t !== tableName))]
-  )
+  function isDocumentedFk(table, field, target) {
+    const def = tableDefs[table]?.fields?.find((f) => f.name.toLowerCase() === field.toLowerCase())
+    return def?.fkTarget?.split('.')[0] === target
+  }
 
-  // Deduplicate edges by (from, to) pair — merge fields from duplicates.
-  // Self-referencing edges (from === to) are excluded; they can't be drawn meaningfully.
-  let edges = $derived.by(() => {
-    /** @type {Map<string, Relation & { fields: string[] }>} */
-    const edgeMap = new Map()
-    for (const rel of relations) {
-      if (rel.from === rel.to) continue // skip self-references
-      const key = `${rel.from}|${rel.to}`
-      if (!edgeMap.has(key)) {
-        edgeMap.set(key, { ...rel, fields: [...(rel.fields ?? [])] })
-      } else {
-        const existing = edgeMap.get(key)
-        for (const field of rel.fields ?? []) {
-          if (!existing.fields.includes(field)) existing.fields.push(field)
-        }
-      }
-    }
-    return [...edgeMap.values()]
+  let edges = $derived(joinEdges(relations, isDocumentedFk))
+
+  // Unique satellite tables (connected, not the current one), ordered so that
+  // connected tables sit next to each other on the orbit
+  let satellites = $derived.by(() => {
+    const names = [...new Set(relations.flatMap((rel) => [rel.from, rel.to]).filter((t) => t !== tableName))]
+    const pairs = new Map(
+      edges
+        .filter((e) => e.from !== tableName && e.to !== tableName)
+        .map((e) => [[e.from, e.to].sort().join('|'), [e.from, e.to]])
+    )
+    return orbitOrder(names, [...pairs.values()])
   })
+
+  // Only the focused table's lines are drawn at full strength
+  let focusTable = $derived(hoveredNode ?? tableName)
 
   // ── Canvas sizing ──────────────────────────────────────────────────────────
 
@@ -181,7 +181,12 @@
     satellites.length <= 8 ? MIN_ORBIT_RADIUS + 45 :
                              MIN_ORBIT_RADIUS + 90
   )
-  let canvasWidth  = $derived(Math.max(520, 2 * orbitRadius + 240))
+  // Wide enough that neighbours at the top and bottom of the orbit do not overlap
+  let orbitRadiusX = $derived(
+    satellites.length <= 4 ? orbitRadius :
+    Math.max(orbitRadius, (SATELLITE_NODE_W + 10) / Math.sin((2 * Math.PI) / satellites.length))
+  )
+  let canvasWidth  = $derived(Math.max(520, 2 * orbitRadiusX + 240))
   let canvasHeight = $derived(Math.max(360, 2 * orbitRadius + 100))
   let centerX = $derived(canvasWidth  / 2)
   let centerY = $derived(canvasHeight / 2)
@@ -191,7 +196,7 @@
     Object.fromEntries(
       satellites.map((table, i) => {
         const angle = (2 * Math.PI * i) / satellites.length - Math.PI / 2
-        return [table, { x: centerX + orbitRadius * Math.cos(angle), y: centerY + orbitRadius * Math.sin(angle) }]
+        return [table, { x: centerX + orbitRadiusX * Math.cos(angle), y: centerY + orbitRadius * Math.sin(angle) }]
       })
     )
   )
@@ -235,16 +240,13 @@
 
   /**
    * Returns the SVG stroke colour for an edge.
-   * Outgoing edges (this table → other) use blue; incoming use green.
-   * Schema-derived edges are dimmer than manually documented ones.
-   * @param {boolean} isOutgoing @param {boolean} isHovered @param {boolean} isSchema @returns {string}
+   * Outgoing edges (focused table → other) use blue; incoming use green.
+   * Edges that do not touch the focused table stay grey.
+   * @param {boolean} isDirected @param {boolean} isOutgoing @param {boolean} isFocused @param {boolean} isHovered @returns {string}
    */
-  function edgeColour(isOutgoing, isHovered, isSchema) {
-    if (isSchema) {
-      return isHovered
-        ? (isOutgoing ? 'var(--clr-edge-out-h)' : 'var(--clr-edge-in-h)')
-        : 'var(--clr-edge-schema)'
-    }
+  function edgeColour(isDirected, isOutgoing, isFocused, isHovered) {
+    if (!isFocused && !isHovered) return 'var(--clr-edge-other)'
+    if (!isDirected) return isHovered ? 'var(--clr-text)' : 'var(--clr-text-faint)'
     if (isOutgoing) return isHovered ? 'var(--clr-edge-out-h)' : 'var(--clr-edge-out)'
     return isHovered ? 'var(--clr-edge-in-h)' : 'var(--clr-edge-in)'
   }
@@ -300,7 +302,8 @@
 
       <!-- ── Edges ── -->
       {#each edges as edge}
-        {@const isOutgoing = edge.from === tableName}
+        {@const isOutgoing = edge.from === focusTable}
+        {@const isFocused = isOutgoing || edge.to === focusTable}
         {@const isSchema = edge.source === 'schema'}
         {@const p1 = nodeBorderPoint(edge.from, edge.to)}
         {@const p2 = nodeBorderPoint(edge.to, edge.from)}
@@ -319,13 +322,13 @@
         <!-- Visible line (pointer-events off — hitbox handles interaction) -->
         <line
           x1={p1.x} y1={p1.y} x2={p2.x} y2={p2.y}
-          style="stroke: {edgeColour(isOutgoing, isHovered, isSchema)}"
+          style="stroke: {edgeColour(edge.directed, isOutgoing, isFocused, isHovered)}"
           stroke-width={isHovered ? 1.5 : 1}
           stroke-dasharray={isSchema ? '4 3' : null}
-          marker-end="url(#{edgeMarker(isOutgoing, isHovered)})"
+          marker-end={edge.directed ? `url(#${edgeMarker(isOutgoing, isHovered)})` : null}
           pointer-events="none"
         >
-          <title>{edge.from} → {edge.to}{edge.fields?.length ? `\nFK: ${edge.fields.join(', ')}` : ''}{edge.note ? `\n${edge.note}` : ''}{isSchema ? '\n(from FK schema)' : ''}</title>
+          <title>{edge.from} {edge.directed ? '→' : '='} {edge.to}{edge.fields?.length ? `\nFK: ${edge.fields.join(', ')}` : ''}{edge.note ? `\n${edge.note}` : ''}{isSchema ? '\n(from FK schema)' : ''}</title>
         </line>
       {/each}
 
@@ -371,6 +374,8 @@
           onclick={(e) => { if (hasDragged) return; goto('/tables/' + satelliteName) }}
           onmouseenter={() => (hoveredNode = satelliteName)}
           onmouseleave={() => (hoveredNode = null)}
+          onfocus={() => (hoveredNode = satelliteName)}
+          onblur={() => (hoveredNode = null)}
           onkeydown={(e) => e.key === 'Enter' && goto('/tables/' + satelliteName)}
         >
           <title>{satelliteName}</title>
@@ -409,14 +414,16 @@
       </g>
 
       <!-- ── Legend ── -->
-      <g transform="translate(14, {canvasHeight - 80})">
+      <g transform="translate(14, {canvasHeight - 98})">
         <line x1="0" y1="7" x2="24" y2="7" style="stroke: var(--clr-edge-out-h);" stroke-width="1.5" marker-end="url(#arr-b)" />
         <text x="30" y="11" fill="var(--clr-text-faint)" font-size="10" font-family="sans-serif">outgoing FK</text>
         <line x1="0" y1="25" x2="24" y2="25" style="stroke: var(--clr-edge-in-h);" stroke-width="1.5" marker-end="url(#arr-g)" />
         <text x="30" y="29" fill="var(--clr-text-faint)" font-size="10" font-family="sans-serif">incoming FK</text>
-        <line x1="0" y1="43" x2="24" y2="43" style="stroke: var(--clr-edge-schema);" stroke-width="1" stroke-dasharray="4 3" marker-end="url(#arr-b)" />
-        <text x="30" y="47" fill="var(--clr-text-faint)" font-size="10" font-family="sans-serif">schema FK</text>
-        <text x="0" y="66" fill="var(--clr-text-faint)" font-size="9.5" font-family="sans-serif">Hover edge for FK fields · click node to navigate</text>
+        <line x1="0" y1="43" x2="24" y2="43" style="stroke: var(--clr-text-faint);" stroke-width="1" stroke-dasharray="4 3" />
+        <text x="30" y="47" fill="var(--clr-text-faint)" font-size="10" font-family="sans-serif">from the public FK dataset</text>
+        <line x1="0" y1="61" x2="24" y2="61" style="stroke: var(--clr-text-faint);" stroke-width="1" />
+        <text x="30" y="65" fill="var(--clr-text-faint)" font-size="10" font-family="sans-serif">no arrow: direction not documented</text>
+        <text x="0" y="84" fill="var(--clr-text-faint)" font-size="9.5" font-family="sans-serif">Hover a table for its lines · hover a line for FK fields · click a table to open it</text>
       </g>
     </svg>
   </div>
