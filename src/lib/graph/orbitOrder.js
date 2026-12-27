@@ -44,3 +44,20 @@ export function orbitOrder(names, pairs) {
   }
   return order
 }
+
+/**
+ * Points on an ellipse, starting at the top, stretched until no two boxes of
+ * `width` x `height` touch.
+ */
+export function orbitPoints(count, radius, width, height) {
+  const angles = Array.from({ length: count }, (_, i) => (2 * Math.PI * i) / count - Math.PI / 2)
+  const radiusY = count > 1 ? Math.max(radius, height / (2 * Math.sin(Math.PI / count))) : radius
+  let radiusX = radius
+  angles.forEach((angle, i) => {
+    const next = angles[(i + 1) % count]
+    const dy = radiusY * Math.abs(Math.sin(angle) - Math.sin(next))
+    const dx = Math.abs(Math.cos(angle) - Math.cos(next))
+    if (dy < height - 1e-6 && dx > 1e-6) radiusX = Math.max(radiusX, width / dx)
+  })
+  return { radiusX, radiusY, points: angles.map((a) => ({ x: radiusX * Math.cos(a), y: radiusY * Math.sin(a) })) }
+}

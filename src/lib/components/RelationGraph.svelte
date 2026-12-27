@@ -1,7 +1,7 @@
 <script>
   import { goto } from '$app/navigation'
   import { joinEdges } from '$lib/graph/joinEdges'
-  import { orbitOrder } from '$lib/graph/orbitOrder'
+  import { orbitOrder, orbitPoints } from '$lib/graph/orbitOrder'
   import { tableDefs } from '$lib/data/flows'
 
   /** @type {string} */
@@ -14,6 +14,7 @@
 
   let hoveredEdge = $state(/** @type {Relation | null} */ (null))
   let hoveredNode = $state(/** @type {string | null} */ (null))
+  let focusedNode = $state(/** @type {string | null} */ (null))
 
   // ── Pan / zoom state ───────────────────────────────────────────────────────
 
@@ -171,7 +172,7 @@
   })
 
   // Only the focused table's lines are drawn at full strength
-  let focusTable = $derived(hoveredNode ?? tableName)
+  let focusTable = $derived([hoveredNode, focusedNode].find((name) => satellites.includes(name)) ?? tableName)
 
   // ── Canvas sizing ──────────────────────────────────────────────────────────
 
@@ -181,23 +182,15 @@
     satellites.length <= 8 ? MIN_ORBIT_RADIUS + 45 :
                              MIN_ORBIT_RADIUS + 90
   )
-  // Wide enough that neighbours at the top and bottom of the orbit do not overlap
-  let orbitRadiusX = $derived(
-    satellites.length <= 4 ? orbitRadius :
-    Math.max(orbitRadius, (SATELLITE_NODE_W + 10) / Math.sin((2 * Math.PI) / satellites.length))
-  )
-  let canvasWidth  = $derived(Math.max(520, 2 * orbitRadiusX + 240))
-  let canvasHeight = $derived(Math.max(360, 2 * orbitRadius + 100))
+  let orbit = $derived(orbitPoints(satellites.length, orbitRadius, SATELLITE_NODE_W + 10, SATELLITE_NODE_H + 4))
+  let canvasWidth  = $derived(Math.max(520, 2 * orbit.radiusX + 240))
+  let canvasHeight = $derived(Math.max(360, 2 * orbit.radiusY + 100))
   let centerX = $derived(canvasWidth  / 2)
   let centerY = $derived(canvasHeight / 2)
 
-  // Satellite positions: evenly spaced around the orbit circle
   let satellitePositions = $derived(
     Object.fromEntries(
-      satellites.map((table, i) => {
-        const angle = (2 * Math.PI * i) / satellites.length - Math.PI / 2
-        return [table, { x: centerX + orbitRadiusX * Math.cos(angle), y: centerY + orbitRadius * Math.sin(angle) }]
-      })
+      satellites.map((table, i) => [table, { x: centerX + orbit.points[i].x, y: centerY + orbit.points[i].y }])
     )
   )
 
@@ -374,8 +367,8 @@
           onclick={(e) => { if (hasDragged) return; goto('/tables/' + satelliteName) }}
           onmouseenter={() => (hoveredNode = satelliteName)}
           onmouseleave={() => (hoveredNode = null)}
-          onfocus={() => (hoveredNode = satelliteName)}
-          onblur={() => (hoveredNode = null)}
+          onfocus={() => (focusedNode = satelliteName)}
+          onblur={() => (focusedNode = null)}
           onkeydown={(e) => e.key === 'Enter' && goto('/tables/' + satelliteName)}
         >
           <title>{satelliteName}</title>

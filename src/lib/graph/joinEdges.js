@@ -8,49 +8,60 @@ const FIELD_PAIR = /^([^.]+)\.(\S+) → ([^.]+)\.(\S+)$/
 
 const isRecId = (field) => field.toLowerCase() === 'recid'
 
+const pairKey = (rel) => [rel.from, rel.to].sort().join('|')
+
+const parseJoin = (text) => text.match(FIELD_PAIR)?.slice(1)
+
+const joinKey = ([a, aField, b, bField]) => [`${a}.${aField}`, `${b}.${bField}`].sort().join('=').toLowerCase()
+
+function joinLabel([a, aField, b, bField], from, arrow) {
+  return a === from ? `${a}.${aField} ${arrow} ${b}.${bField}` : `${b}.${bField} ${arrow} ${a}.${aField}`
+}
+
 /**
  * @param {{ from: string; to: string; fields?: string[]; source?: string }[]} relations
  * @param {(table: string, field: string, target: string) => boolean} isDocumentedFk
  */
 export function joinEdges(relations, isDocumentedFk) {
+  const drawable = relations.filter((rel) => rel.from !== rel.to)
   const documented = new Map()
   const schema = new Map()
-  const documentedPairs = new Set()
-  const pairKey = (rel) => [rel.from, rel.to].sort().join('|')
 
-  for (const rel of relations) {
-    if (rel.from === rel.to || rel.source === 'schema') continue
-    documentedPairs.add(pairKey(rel))
+  for (const rel of drawable.filter((r) => r.source !== 'schema')) {
     const key = `${rel.from}|${rel.to}`
     const known = documented.get(key)
     if (known) known.fields = [...new Set([...known.fields, ...(rel.fields ?? [])])]
     else documented.set(key, { ...rel, fields: [...(rel.fields ?? [])], directed: true })
   }
 
-  for (const rel of relations) {
-    if (rel.from === rel.to || rel.source !== 'schema' || documentedPairs.has(pairKey(rel))) continue
+  for (const rel of drawable.filter((r) => r.source === 'schema')) {
     const key = pairKey(rel)
-    if (!schema.has(key)) schema.set(key, { rel, joins: new Map(), holders: new Set() })
-    const { joins, holders } = schema.get(key)
-    for (const text of rel.fields ?? []) {
-      const [, a, aField, b, bField] = text.match(FIELD_PAIR) ?? []
-      if (!a) continue
-      const same = [`${a}.${aField}`, `${b}.${bField}`].sort().join('=').toLowerCase()
-      if (!joins.has(same)) joins.set(same, [a, aField, b, bField])
-      if (isDocumentedFk(a, aField, b) || (isRecId(bField) && !isRecId(aField))) holders.add(a)
-      if (isDocumentedFk(b, bField, a) || (isRecId(aField) && !isRecId(bField))) holders.add(b)
+    if (!schema.has(key)) schema.set(key, { rel, joins: new Map() })
+    for (const join of (rel.fields ?? []).map(parseJoin)) {
+      if (join && !schema.get(key).joins.has(joinKey(join))) schema.get(key).joins.set(joinKey(join), join)
     }
   }
 
-  const joined = [...schema.values()].map(({ rel, joins, holders }) => {
+  for (const edge of documented.values()) {
+    const extra = schema.get(pairKey(edge))
+    if (!extra) continue
+    const known = new Set(edge.fields.map(parseJoin).filter(Boolean).map(joinKey))
+    for (const [key, join] of extra.joins) {
+      if (!known.has(key)) edge.fields.push(joinLabel(join, edge.from, '='))
+    }
+    schema.delete(pairKey(edge))
+  }
+
+  const joined = [...schema.values()].map(({ rel, joins }) => {
+    const holders = new Set()
+    for (const [a, aField, b, bField] of joins.values()) {
+      if (isDocumentedFk(a, aField, b) || (isRecId(bField) && !isRecId(aField))) holders.add(a)
+      if (isDocumentedFk(b, bField, a) || (isRecId(aField) && !isRecId(bField))) holders.add(b)
+    }
     const directed = holders.size === 1
     const from = directed ? [...holders][0] : rel.from
     const to = from === rel.from ? rel.to : rel.from
-    const fields = [...joins.values()].map(([a, aField, b, bField]) => {
-      const [left, right] = a === from ? [`${a}.${aField}`, `${b}.${bField}`] : [`${b}.${bField}`, `${a}.${aField}`]
-      return `${left} ${directed ? '→' : '='} ${right}`
-    })
-    return { ...rel, from, to, fields, directed }
+    return { ...rel, from, to, fields: [...joins.values()].map((join) => joinLabel(join, from, directed ? '→' : '=')), directed }
   })
 
   return [...documented.values(), ...joined]
