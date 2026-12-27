@@ -2,10 +2,13 @@
   import '../app.css'
   import { onMount } from 'svelte'
   import { page } from '$app/stores'
-  import { afterNavigate } from '$app/navigation'
-  import { flows, allTableNames } from '$lib/data/flows'
+  import { afterNavigate, goto } from '$app/navigation'
+  import { flows, allTableNames, tableDefs } from '$lib/data/flows'
 
   let search = ''
+  let searchInput
+  const STAGE_LIMIT = 6
+  const TABLE_LIMIT = 8
   let sidebarOpen = false
   let isLight = typeof document !== 'undefined'
     ? document.documentElement.classList.contains('light')
@@ -29,6 +32,39 @@
   // Close sidebar on any navigation (back button, programmatic goto, etc.)
   afterNavigate(() => { sidebarOpen = false })
 
+  const allStages = flows.flatMap((flow) => flow.stages.map((stage) => ({ flow, stage })))
+
+  function findStages(q) {
+    const byTitle = allStages.filter(({ stage }) => stage.title.toLowerCase().includes(q))
+    const byMenu = allStages.flatMap(({ flow, stage }) => {
+      if (stage.title.toLowerCase().includes(q)) return []
+      const menuPath = stage.menuPaths.find((path) => path.toLowerCase().includes(q))
+      return menuPath ? [{ flow, stage, menuPath }] : []
+    })
+    return [...byTitle, ...byMenu]
+  }
+
+  function findTables(q) {
+    const hits = allTableNames.filter((name) => name.toLowerCase().includes(q))
+    const rank = (name) => (name.toLowerCase().startsWith(q) ? 0 : 1)
+    return hits.sort((a, b) => rank(a) - rank(b) || a.length - b.length)
+  }
+
+  function onSearchKeydown(e) {
+    if (e.key === 'Escape') search = ''
+    if (e.key !== 'Enter' || !firstHit) return
+    e.preventDefault()
+    goto(firstHit)
+  }
+
+  function onGlobalKeydown(e) {
+    if (e.key !== '/' || e.ctrlKey || e.metaKey || e.altKey) return
+    if (e.target.closest?.('input, textarea, select, [contenteditable]')) return
+    e.preventDefault()
+    sidebarOpen = true
+    searchInput?.focus()
+  }
+
   // Close sidebar when a nav link is clicked (immediate feedback before navigation)
   function closeOnNavLink(e) {
     if (e.target.closest('a')) sidebarOpen = false
@@ -38,13 +74,26 @@
   $: isTablesPage = $page.url.pathname.startsWith('/tables')
   $: isFindPage = $page.url.pathname.startsWith('/find')
 
+  $: query = search.trim().toLowerCase()
+  $: stageHits = query ? findStages(query) : []
+  $: tableHits = query ? findTables(query) : []
+  $: firstHit = !query
+    ? null
+    : filteredFlows.length
+      ? `/flow/${filteredFlows[0].id}/${filteredFlows[0].stages[0].id}`
+      : stageHits.length
+        ? `/flow/${stageHits[0].flow.id}/${stageHits[0].stage.id}`
+        : tableHits.length
+          ? `/tables/${tableHits[0]}`
+          : null
+
   $: filteredFlows =
-    search.trim().length < 1
+    !query
       ? flows
       : flows.filter(
           (f) =>
-            f.title.toLowerCase().includes(search.toLowerCase()) ||
-            f.module.toLowerCase().includes(search.toLowerCase())
+            f.title.toLowerCase().includes(query) ||
+            f.module.toLowerCase().includes(query)
         )
 
   // Group filtered flows by module, preserving order of first appearance
@@ -62,6 +111,8 @@
 
   $: tableCount = allTableNames.length
 </script>
+
+<svelte:window on:keydown={onGlobalKeydown} />
 
 <div class="mobile-bar">
   <button class="hamburger" aria-label="Open navigation" on:click={() => (sidebarOpen = true)}>
@@ -97,20 +148,22 @@
     <div class="nav-search">
       <input
         type="text"
-        placeholder="Filter flows…"
+        placeholder="Search…  ( / )"
         bind:value={search}
-        aria-label="Filter flows by name or module"
+        bind:this={searchInput}
+        on:keydown={onSearchKeydown}
+        aria-label="Search flows, stages, menu paths and tables"
       />
       {#if search}
-        <button class="nav-search-clear" on:click={() => (search = '')} aria-label="Clear filter">
+        <button class="nav-search-clear" on:click={() => (search = '')} aria-label="Clear search">
           ✕
         </button>
       {/if}
     </div>
 
     <div class="flow-list">
-      {#if groupedFlows.length === 0}
-        <div class="mini" style="padding: 8px 4px;">No flows match "{search}".</div>
+      {#if groupedFlows.length === 0 && stageHits.length === 0 && tableHits.length === 0}
+        <div class="mini" style="padding: 8px 4px;">Nothing matches "{search}".</div>
       {:else}
         {#each groupedFlows as group}
           <div class="flow-group" data-module={group.module}>
@@ -131,6 +184,37 @@
             {/each}
           </div>
         {/each}
+        {#if stageHits.length}
+          <div class="flow-group">
+            <div class="flow-group-label">Stages</div>
+            {#each stageHits.slice(0, STAGE_LIMIT) as hit}
+              <a href="/flow/{hit.flow.id}/{hit.stage.id}" data-module={hit.flow.module}>
+                <span class="flow-list-dot"></span>
+                <div class="flow-list-text">
+                  <span>{hit.stage.title}</span>
+                  <small>{hit.menuPath ? hit.menuPath.split(' > ').slice(-2).join(' > ') : hit.flow.title}</small>
+                </div>
+              </a>
+            {/each}
+          </div>
+        {/if}
+        {#if tableHits.length}
+          <div class="flow-group">
+            <div class="flow-group-label">Tables</div>
+            {#each tableHits.slice(0, TABLE_LIMIT) as name}
+              <a href="/tables/{name}">
+                <span class="flow-list-dot"></span>
+                <div class="flow-list-text">
+                  <span>{name}</span>
+                  <small>{tableDefs[name]?.module ?? 'Table'}</small>
+                </div>
+              </a>
+            {/each}
+            {#if tableHits.length > TABLE_LIMIT}
+              <div class="mini search-more">{tableHits.length - TABLE_LIMIT} more — keep typing</div>
+            {/if}
+          </div>
+        {/if}
       {/if}
     </div>
 
@@ -159,6 +243,9 @@
   /* Mobile-only theme toggle inside the top bar (DESIGN.md: move theme
      toggle INTO the top bar on mobile — it overlapped the TOC pills) */
   .theme-toggle-mobile { display: none; }
+
+  .search-more { padding: 4px 8px; }
+  .flow-list-text span { overflow-wrap: anywhere; }
 
   .nav-link-count {
     margin-left: auto;
