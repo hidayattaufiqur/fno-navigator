@@ -2352,10 +2352,15 @@ export const flows: Flow[] = [
         ],
         pitfalls: [
           'Looking for a worker column on HcmPosition — it has none; the link is the HcmPositionWorkerAssignment record',
-          'Employee/contractor distinction treated as a field on HcmEmployment instead of the HcmEmploymentEmployee and HcmEmploymentContractor subtypes'
+          'Employee or contractor is the field HcmEmployment.EmploymentType; HcmEmploymentEmployee and HcmEmploymentContractor only hold extra details for each kind',
+          'Hiring a worker does not create a position or its place in the hierarchy: both must exist before you assign the worker',
         ],
         prerequisites: ['Worker/person setup', 'Employing legal entity', 'Position hierarchy setup'],
-        tables: ['HcmWorker', 'HcmPosition', 'HcmEmployment', 'HcmPositionHierarchy', 'HcmPositionWorkerAssignment', 'HcmEmploymentEmployee', 'HcmEmploymentContractor'],
+        tables: ['HcmWorker', 'HcmPosition', 'HcmEmployment', 'HcmPositionHierarchy', 'HcmPositionWorkerAssignment', 'HcmEmploymentEmployee', 'HcmEmploymentContractor', 'HcmEmploymentDetail'],
+        impact: {
+          creates: ['HcmWorker', 'HcmEmployment', 'HcmEmploymentDetail', 'HcmPositionWorkerAssignment'],
+          doesNot: ['HcmPosition', 'HcmPositionHierarchy'],
+        },
         relations: [
           {
             from: 'HcmEmployment',
@@ -2426,13 +2431,20 @@ export const flows: Flow[] = [
             badge: 'declared FK',
             note: 'Declared relation; relationship_type is Aggregation. Contractor subtype, not a WorkerType value.',
             fields: ['HcmEmploymentContractor.Employment = HcmEmployment.RecId']
-          }
+          },
+          {
+            from: 'HcmEmploymentDetail',
+            to: 'HcmEmployment',
+            fields: ['HcmEmploymentDetail.Employment = HcmEmployment.RecId'],
+            badge: 'declared FK',
+            note: 'Start date, last day worked and employment status, valid by date',
+          },
         ]
       },
       {
         id: 'onboard',
         title: 'Onboarding Processes',
-        description: 'Configure onboarding process templates and task configuration; execute onboarding as a process, not as a generic checklist table.',
+        description: 'Set up onboarding checklists and their tasks, then start one for a new worker. Each start copies the template into a process with its own tasks.',
         roles: ['HR'],
         menuPaths: [
           'Human resources > Task management > Onboarding checklists',
@@ -2445,11 +2457,16 @@ export const flows: Flow[] = [
           }
         ],
         pitfalls: [
-          'Expecting a generic checklist table or a worker security-role table — there is none; tasks are onboarding process tasks',
-          'Treating access provisioning as an HR table relation instead of a separate IT action'
+          'Status and due date of a task are on the shared business process task record; HcmOnboardProcessTask only adds the HR part',
+          'Treating access provisioning as an HR table relation instead of a separate IT action',
+          'Onboarding, offboarding and transition checklists share the same tables: filter on the process type',
         ],
         prerequisites: ['Applicable onboarding process template configured'],
         tables: ['HcmOnboardProcessHeader', 'HcmOnboardProcessTask', 'HcmOnboardLibraryTask', 'HcmOnboardTemplateTask', 'HcmOnboardTemplateAgentTasks'],
+        impact: {
+          creates: ['HcmOnboardProcessHeader', 'HcmOnboardProcessTask'],
+          doesNot: ['HcmWorker', 'HcmEmployment'],
+        },
         relations: [
           {
             from: 'HcmOnboardProcessHeader',
@@ -2533,7 +2550,8 @@ export const flows: Flow[] = [
           'Human resources > Compensation > Fixed compensation > Levels',
           'Human resources > Compensation > Variable compensation > Variable compensation plans',
           'Human resources > Compensation > Eligibility > Eligibility rules',
-          'Human resources > Compensation > Process > Process results'
+          'Human resources > Compensation > Process > Process results',
+          'Human resources > Compensation > Process > Compensation processes',
         ],
         docs: [
           {
@@ -2543,10 +2561,15 @@ export const flows: Flow[] = [
         ],
         pitfalls: [
           'Using a compensation *Staging table as a business record — the business tables are the HRMComp* ones',
-          'Merging plan administration with benefit enrollment; they are separate processes with separate eligibility'
+          'Merging plan administration with benefit enrollment; they are separate processes with separate eligibility',
+          'Plans and eligibility alone give no result: HRMCompEvent and its lines appear when the compensation process runs',
         ],
         prerequisites: ['Relevant compensation plan and eligibility/event configuration'],
-        tables: ['HRMCompFixedPlanTable', 'HRMCompVarPlanTable', 'HRMCompEligibility', 'HRMCompEvent', 'HRMCompProcess', 'HcmCompensationLevel'],
+        tables: ['HRMCompFixedPlanTable', 'HRMCompVarPlanTable', 'HRMCompEligibility', 'HRMCompEvent', 'HRMCompProcess', 'HcmCompensationLevel', 'HRMCompEventLine'],
+        impact: {
+          creates: ['HRMCompEvent', 'HRMCompEventLine'],
+          doesNot: ['HRMCompFixedPlanTable', 'HRMCompVarPlanTable', 'HRMCompEligibility'],
+        },
         relations: [
           {
             from: 'HRMCompEvent',
@@ -2554,16 +2577,26 @@ export const flows: Flow[] = [
             badge: 'declared FK',
             note: 'Declared relation; relationship_type is Aggregation.',
             fields: ['HRMCompEvent.ProcessId = HRMCompProcess.ProcessId']
-          }
+          },
+          {
+            from: 'HRMCompEventLine',
+            to: 'HRMCompEvent',
+            fields: ['HRMCompEventLine.EventId = HRMCompEvent.EventId'],
+            badge: 'declared FK',
+            note: 'One line per worker and plan with the calculated amounts',
+          },
         ],
         optional: true
       },
       {
         id: 'benefits',
         title: 'Benefits',
-        description: 'Configure benefit plans, types, options and eligibility, and manage worker benefit records.',
+        description: 'Set up benefit plans, options and eligibility, and enroll workers. This page shows the older benefit tables; the newer Benefits management module keeps its data elsewhere.',
         roles: ['HR'],
-        menuPaths: ['Human resources > Benefits > Benefits', 'Human resources > Benefits > Eligibility > Eligibility events'],
+        menuPaths: ['Human resources > Benefits > Benefits', 'Human resources > Benefits > Eligibility > Eligibility events',
+          'Benefits management > Plans > Benefit plans',
+          'Benefits management > Plans > Worker benefit plans',
+        ],
         docs: [
           {
             title: 'Configure benefit plans',
@@ -2571,7 +2604,9 @@ export const flows: Flow[] = [
           }
         ],
         pitfalls: [
-          'Treating benefit eligibility as the same mechanism as compensation eligibility'
+          'Treating benefit eligibility as the same mechanism as compensation eligibility',
+          'Two benefit models exist side by side. The older one uses the HcmBenefit* tables on this page and the menu Human resources > Benefits; its records do not show in Benefits management',
+          'The Benefits management menu is hidden until its feature is switched on',
         ],
         prerequisites: ['Benefit plan/type/option and eligibility setup'],
         tables: ['HcmBenefit', 'HcmBenefitPlan', 'HcmBenefitType', 'HcmBenefitOption', 'HcmBenefitEligibilityRule', 'HcmBenefitEligibility'],
@@ -2610,12 +2645,13 @@ export const flows: Flow[] = [
       {
         id: 'leave',
         title: 'Leave & Absence',
-        description: 'Manage leave types and the confirmed employment leave/vacation records as an ongoing employment process.',
+        description: 'Set up leave types and plans, enroll workers, let accrual fill their balance, and handle time off requests. This page shows the older employment leave tables; the Leave and absence module keeps requests and balances in its own tables.',
         roles: ['HR'],
         menuPaths: [
+          'Leave and absence > Manage leave > Time off requests',
+          'Leave and absence > Manage leave > Accrue leave and absence plans',
+          'Leave and absence > Setup > Leave and absence plans',
           'Human resources > Workers > Leave > Employee leave',
-          'Human resources > Workers > Leave > Leave types',
-          'Human resources > Absence > Absence codes'
         ],
         docs: [
           {
@@ -2624,10 +2660,13 @@ export const flows: Flow[] = [
           }
         ],
         pitfalls: [
-          'Describing leave requests, balances or accrual schedules as confirmed tables — that persistence is unprobed',
-          'Assuming an approval workflow table chain that this flow does not document'
+          'Looking for requests or balances in HcmEmploymentLeave: the Leave and absence module does not write that table',
+          'No balance after enrollment: accruals come from the accrual job',
         ],
-        prerequisites: ['Leave type and employment leave/vacation setup'],
+        prerequisites: [
+          'Leave and absence types and plans',
+          'Worker enrolled in a plan',
+        ],
         tables: ['HcmLeaveType', 'HcmEmploymentLeave', 'HcmEmploymentVacation'],
         relations: [
           {
@@ -2657,12 +2696,12 @@ export const flows: Flow[] = [
       {
         id: 'offboard',
         title: 'Offboarding',
-        description: 'When employment ends, record the employment term and use the offboarding business-process template; this is a conditional terminal branch.',
+        description: 'When employment ends, terminate the worker from the worker record. That end-dates the employment and position assignment. An offboarding checklist can guide the other tasks.',
         roles: ['HR', 'IT'],
         menuPaths: [
+          'Human resources > Workers > Workers',
+          'Human resources > Workers > Actions > Pending worker actions',
           'Human resources > Task management > Offboarding checklists',
-          'Human resources > Task management > Offboarding setup',
-          'Human resources > Task management > Transition checklists'
         ],
         docs: [
           {
@@ -2671,12 +2710,14 @@ export const flows: Flow[] = [
           }
         ],
         pitfalls: [
-          'Looking for a Terminate menu item — no such menu item was found; offboarding runs through the business-process template',
-          'Expecting HcmEmploymentTerm to establish final pay — it does not',
-          'Treating security removal as a worker/security table relation; it is a separate IT action'
+          'Terminate is a button on the worker page, not a menu page',
+          'HcmEmploymentTerm holds the agreed terms of employment. It is not the termination, and it does not set final pay',
+          'Treating security removal as a worker/security table relation; it is a separate IT action',
+          'With personnel actions switched on, the termination waits as a worker action until it is completed; without them it changes the employment directly',
+          'Termination sets the end date on HcmEmployment; it deletes nothing',
         ],
         prerequisites: ['Termination decision/effective date', 'Applicable offboarding process template configured'],
-        tables: ['HcmEmployment', 'HcmEmploymentTerm'],
+        tables: ['HcmEmployment', 'HcmEmploymentTerm', 'HcmPositionWorkerAssignment'],
         relations: [
           {
             from: 'HcmEmploymentTerm',
@@ -8822,6 +8863,42 @@ export const tableDefs: Record<string, TableDef> = {
       { name: "WIPEliminated", type: "Enum", note: "Indicates the project's WIP has been eliminated." },
       { name: "IsContractLineUsed", type: "Enum", note: "Indicates WIP is calculated per contract line for this project." },
       { name: "SeparateContractValFromBillingMilestones", type: "Enum", note: "Indicates contract value is kept separate from billing milestones." },
+    ],
+  },
+
+  HcmEmploymentDetail: {
+    name: "HcmEmploymentDetail",
+    description: "Employment detail record holding the worker's start, last day worked and transition information for one employment, written when the employment is created or updated.",
+    module: "Human Resources",
+    fields: [
+      { name: "Employment", type: "Int64", fkTarget: "HcmEmployment.RecId", note: "The employment record these worker start, transition and notice details belong to." },
+      { name: "WorkerStartDate", type: "UtcDateTime", note: "Date the worker started in this employment." },
+      { name: "AdjustedWorkerStartDate", type: "UtcDateTime", note: "Adjusted start date used when the original start date differs from the effective one." },
+      { name: "LastDateWorked", type: "UtcDateTime", note: "Last day the worker actually worked in the employment." },
+      { name: "TransitionDate", type: "UtcDateTime", note: "Date the employment transition takes effect, such as a termination date." },
+      { name: "TransitionReasonCode", type: "Int64", fkTarget: "HcmReasonCode.RecId", note: "Reason code explaining why the employment transition occurred." },
+      { name: "BenefitEmploymentStatus", type: "Enum", note: "Employment status used for benefits eligibility, such as employed, retired or terminated." },
+      { name: "BenefitEmploymentType", type: "Int64", note: "Worker type used for benefits, for example employee or contractor." },
+      { name: "EmployerNoticeAmount", type: "Int", note: "Notice period the employer must give, expressed in the employer notice unit." },
+      { name: "WorkerNoticeAmount", type: "Int", note: "Notice period the worker must give, expressed in the worker notice unit." },
+    ],
+  },
+
+  HRMCompEventLine: {
+    name: "HRMCompEventLine",
+    description: "One line of a compensation event recording target, guideline and recommended amounts for a worker's compensation plan, written when the event is processed.",
+    module: "Human Resources",
+    fields: [
+      { name: "EventId", type: "String", fkTarget: "HRMCompEvent.EventId", note: "Compensation event this line belongs to." },
+      { name: "Worker", type: "Int64", fkTarget: "HcmWorker.RecId", note: "Worker the compensation line applies to." },
+      { name: "Position", type: "Int64", fkTarget: "HcmPosition.RecId", note: "Position the worker held for this compensation line." },
+      { name: "LineNum", type: "Real", note: "Line number ordering the records within the compensation event." },
+      { name: "FixedPlanId", type: "String", fkTarget: "HRMCompFixedPlanTable.PlanId", note: "Fixed compensation plan being awarded on this line." },
+      { name: "VariablePlanId", type: "String", fkTarget: "HRMCompVarPlanTable.PlanId", note: "Variable compensation plan being awarded on this line." },
+      { name: "AmountGuideline", type: "Real", note: "Guideline amount suggested for the award." },
+      { name: "AmountRecommend", type: "Real", note: "Amount recommended for the worker's award." },
+      { name: "AmountTarget", type: "Real", note: "Target amount planned for the award." },
+      { name: "CurrencyCode", type: "String", fkTarget: "Currency.CurrencyCode", note: "Currency the compensation amounts on this line are expressed in." },
     ],
   },
 }
