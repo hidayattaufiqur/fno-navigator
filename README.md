@@ -54,7 +54,7 @@ Create Quote
 
 ### Table reference
 
-239 documented tables (`tableDefs`), with 2,080 field entries that carry plain-English notes, 423 explicit foreign-key references and 154 Microsoft Learn doc links. Each table also gets the 64 Common and xRecord inherited methods, with signatures and descriptions, grouped into CRUD, validation, init, events, data access, utility and static.
+239 documented tables (`tableDefs`), with 2,080 field entries that carry plain-English notes, 572 explicit foreign-key references and 154 Microsoft Learn doc links. Each table also gets the 64 Common and xRecord inherited methods, with signatures and descriptions, grouped into CRUD, validation, init, events, data access, utility and static.
 
 Every table page has tabs for key fields, table methods, relations, schema foreign keys and the graph.
 
