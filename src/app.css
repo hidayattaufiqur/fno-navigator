@@ -1614,9 +1614,10 @@ a.node.active {
 }
 @media (max-width: 1050px) {
   .stage-content {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
   .stage-aside {
+    order: -1;
     position: static;
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
@@ -1625,6 +1626,13 @@ a.node.active {
 @media (max-width: 900px) {
   .flow-header {
     flex-direction: column;
+  }
+  .stage-pipeline {
+    flex-wrap: nowrap;
+  }
+  .pipeline-step {
+    flex: 0 0 auto;
+    max-width: 220px;
   }
 }
 

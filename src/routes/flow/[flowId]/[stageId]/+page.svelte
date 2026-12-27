@@ -1,5 +1,5 @@
 <script>
-  import { onMount } from 'svelte'
+  import { onMount, tick } from 'svelte'
   import RelationGraph from '$lib/components/RelationGraph.svelte'
   import { fkLoadState, loadFkMap, getFkEdgesBetween } from '$lib/stores/fkMap'
 
@@ -36,6 +36,16 @@
   // Array order puts branches next to unrelated stages (returns|payment,
   // payment|collections). Only flow.edges knows which pairs are real steps.
   $: edgeSet = new Set((flow.edges ?? []).map((e) => `${e.from}>${e.to}`))
+
+  let pipelineEl
+  $: if (pipelineEl && stage) centreActiveStage(pipelineEl)
+  async function centreActiveStage(strip) {
+    await tick()
+    const active = strip.querySelector('[aria-current="page"]')
+    if (!active) return
+    const offset = active.getBoundingClientRect().left - strip.getBoundingClientRect().left
+    strip.scrollLeft += offset - (strip.clientWidth - active.clientWidth) / 2
+  }
 
   // ── Stage relation graph ────────────────────────────────────────────────────
 
@@ -112,7 +122,7 @@
   </div>
 </header>
 
-<nav class="stage-pipeline" aria-label="Flow stages">
+<nav class="stage-pipeline" aria-label="Flow stages" bind:this={pipelineEl}>
   {#if filteredStages.length === 0}
     <div class="mini">No stages match this role.</div>
   {:else}
@@ -190,8 +200,8 @@
         {/if}
 
         {#if newSchemaEdges.length}
-          <div class="schema-fk-section">
-            <p class="schema-fk-label">Auto-detected from FK schema</p>
+          <details class="schema-fk-section">
+            <summary class="schema-fk-label">{newSchemaEdges.length} more links auto-detected from FK schema</summary>
             <div class="rel-card-list">
               {#each newSchemaEdges as rel}
                 <div class="rel-card schema-rel-card">
@@ -211,7 +221,7 @@
                 </div>
               {/each}
             </div>
-          </div>
+          </details>
         {/if}
       </section>
     {/if}
@@ -372,8 +382,19 @@
     font-weight: 600;
     text-transform: uppercase;
     letter-spacing: 0.5px;
-    color: var(--clr-text-faint);
-    margin-bottom: 8px;
+    color: var(--clr-text-muted);
+    min-height: 32px;
+    line-height: 32px;
+    cursor: pointer;
+  }
+  .schema-fk-label:hover {
+    color: var(--clr-text);
+  }
+  @media (max-width: 900px) {
+    .schema-fk-label {
+      min-height: 44px;
+      line-height: 44px;
+    }
   }
 
   .schema-rel-card {
