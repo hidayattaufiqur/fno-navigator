@@ -263,6 +263,10 @@
     }
     graphOn = resolveGraphFlag()
     replayQueue = hydrateFromParams(sp)
+    return () => {
+      left = true
+      clearTimeout(autoRerunTimer)
+    }
   })
 
   // ── Graph pane state (M2) ─────────────────────────────────────────────────
@@ -316,9 +320,11 @@
     }))
   }
 
+  $: visiblePaths = showAll ? pathResults : pathResults.slice(0, FIRST_PATHS)
+
   $: slice =
     searchState === 'done' && pathResults.length > 0
-      ? selectSlice(toLegacyShape(pathResults), { cap: 40, specMap: getSpecificityMap() })
+      ? selectSlice(toLegacyShape(visiblePaths), { cap: 40, specMap: getSpecificityMap() })
       : null
   $: if (slice) liveNodes = new Set(slice.nodes)
 
@@ -360,11 +366,11 @@
     history.replaceState(history.state, '', `${location.pathname}?${sp.toString()}`)
   }
 
-  /** Keep the address in step with the results, so a search can be shared or reloaded. */
-  function syncPairUrl() {
+  /** Keep the address in step with the form, so a search can be shared or reloaded. */
+  function syncPairUrl(from, to) {
     const sp = new URLSearchParams(location.search)
-    sp.set('from', searched.from)
-    sp.set('to', searched.to)
+    from ? sp.set('from', from) : sp.delete('from')
+    to ? sp.set('to', to) : sp.delete('to')
     history.replaceState(history.state, '', `${location.pathname}?${sp.toString()}`)
   }
 
@@ -601,6 +607,7 @@
   // programmatic set (e.g. restoring from the URL store) does not recurse.
   let autoRerunArmed = false
   let autoRerunTimer = null
+  let left = false // a search still running when the page closes must not touch the next page's address
 
   /**
    * Set a filter and re-run immediately.
@@ -664,6 +671,7 @@
       searchError = unknown
         ? `There is no table called “${unknown}” in this data. Start typing and pick one from the list.`
         : 'Pick both a source and a target table first.'
+      if (!left) syncPairUrl(sourceInput.trim(), targetInput.trim())
       return
     }
 
@@ -682,6 +690,7 @@
     searchState = 'running'
     await engineReady
     await new Promise((resolve) => setTimeout(resolve, 0))
+    if (left) return
     // Which engine answers. The tiered engine needs the generated graph; a public
     // clone has only the MIT seed map, so it falls back to the legacy scorer.
     // Never silent: graphAvailable drives a visible provenance notice.
@@ -716,7 +725,7 @@
     missing = missingTables
     searchState = 'done'
     autoRerunArmed = true
-    syncPairUrl()
+    syncPairUrl(sourceTable, targetTable)
     // Fixture file is optional enrichment for hints / known paths. Load it
     // lazily after the search so it never sits on the main data path.
     loadCanonicalFixtures()
@@ -1120,7 +1129,7 @@
   <section class="results" aria-label="Results">
     {#if missing.length > 0}
       <div class="finder-empty">
-        <p data-tip={TOOLTIP_COPY['missing-note']} tabindex="0" aria-describedby="find-tip"><strong class="mono">{missing.join(', ')}</strong> {missing.length === 1 ? 'is' : 'are'} not in the {#if graphAvailable}27,582-node AOT graph{:else}5,587-table seed graph{/if}.</p>
+        <p data-tip={TOOLTIP_COPY['missing-note']} tabindex="0" aria-describedby="find-tip"><strong class="mono">{missing.join(', ')}</strong> {missing.length === 1 ? 'is' : 'are'} not among the {graphAvailable ? '27,582' : '5,587'} tables in this data.</p>
         <p class="mini">Check the spelling, then try again. In a link, capitals count: SalesLine, not salesline.</p>
         <p class="mini">
           {#each missing as name, i}
@@ -1234,7 +1243,7 @@
 
     {#if pathResults.length > 0}
       <ol class="path-list">
-        {#each showAll ? pathResults : pathResults.slice(0, FIRST_PATHS) as result, i}
+        {#each visiblePaths as result, i}
           {@const hops = result.steps.length - 1}
           {@const pathKey = result.steps.map((s) => s.table).join('>')}
           {@const isCurated = canonicalKeySet.has(pathKey)}
