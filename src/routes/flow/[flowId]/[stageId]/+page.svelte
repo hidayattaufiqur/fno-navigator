@@ -41,15 +41,14 @@
   $: next = navStages.find((s) => flow.stages.indexOf(s) > here)
 
   // the list order puts a branch next to stages it does not follow; flow.edges knows
-  $: branchOf = Object.fromEntries(
-    flow.stages.filter((s) => s.optional).map((s) => {
-      const from = flow.edges.find((e) => e.to === s.id)?.from
-      return [s.id, flow.stages.find((x) => x.id === from)?.title]
-    }),
-  )
+  $: optionalLabel = (item) => {
+    const from = flow.edges.find((e) => e.to === item.id)?.from
+    const before = flow.stages.find((s) => s.id === from)
+    return before ? `Optional, after ${before.title}` : 'Optional'
+  }
 
   $: mainStages = flow.stages.filter((s) => !s.optional)
-  $: position = stage.optional ? `Optional, after ${branchOf[stage.id]}` : `Step ${mainStages.indexOf(stage) + 1} of ${mainStages.length}`
+  $: position = stage.optional ? optionalLabel(stage) : `Step ${mainStages.indexOf(stage) + 1} of ${mainStages.length}`
 
   // phones show the line of stages only when asked
   let lineOpen = false
@@ -115,7 +114,7 @@
             <li class:optional={item.optional}>
               <a href="/flow/{flow.id}/{item.id}" aria-current={item.id === stage.id ? 'page' : undefined}>
                 <i class="stop" class:optional={item.optional}></i>
-                <span>{item.title}{#if item.optional}<small>Optional, after {branchOf[item.id]}</small>{/if}</span>
+                <span>{item.title}{#if item.optional}<small>{optionalLabel(item)}</small>{/if}</span>
               </a>
             </li>
           {/each}
