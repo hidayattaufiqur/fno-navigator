@@ -2763,10 +2763,27 @@ export const flows: Flow[] = [
             url: 'https://learn.microsoft.com/en-us/dynamics365/supply-chain/service-management/service-objects'
           }
         ],
-        pitfalls: ['Do not equate every service object with an inventory item or make setup mandatory for non-asset service orders.'],
-        prerequisites: ['For inventory-linked tangible objects, the released item and relevant inventory dimensions; not required for intangible or non-inventory objects.'],
-        tables: ['SMAServiceObjectTable', 'SMAServiceObjectRelation'],
-        relations: [],
+        pitfalls: ['Do not equate every service object with an inventory item or make setup mandatory for non-asset service orders.',
+          'A new service object belongs to no agreement or order yet: SMAServiceObjectRelation rows come when you attach it to one',
+        ],
+        prerequisites: [
+          'Service object group (required)',
+          'Released item, only when the object is linked to one',
+        ],
+        tables: ['SMAServiceObjectTable', 'SMAServiceObjectRelation', 'SMAServiceObjectGroup'],
+        impact: {
+          creates: ['SMAServiceObjectTable'],
+          doesNot: ['SMAServiceObjectRelation', 'InventTrans'],
+        },
+        relations: [
+          {
+            from: 'SMAServiceObjectTable',
+            to: 'SMAServiceObjectGroup',
+            fields: ['SMAServiceObjectTable.ServiceObjectGroup = SMAServiceObjectGroup.ServiceObjectGroup'],
+            badge: 'declared FK',
+            note: 'Every object needs a group',
+          },
+        ],
         optional: true
       },
       {
@@ -2781,9 +2798,15 @@ export const flows: Flow[] = [
             url: 'https://learn.microsoft.com/dynamics365/supply-chain/service-management/service-agreements'
           }
         ],
-        pitfalls: ['Service agreement group is missing', 'Agreement or line is suspended/stopped', 'Validity period does not cover the generated order'],
+        pitfalls: ['Service agreement group is missing', 'Agreement or line is suspended/stopped', 'Validity period does not cover the generated order',
+          'An agreement alone gives no visits: service orders come from the job Create service orders',
+        ],
         prerequisites: ['Project', 'Service agreement group', 'Service-object/item setup when coverage is object-specific'],
-        tables: ['SMAAgreementTable', 'SMAAgreementLine'],
+        tables: ['SMAAgreementTable', 'SMAAgreementLine', 'SMAServiceObjectRelation', 'ProjTable'],
+        impact: {
+          creates: ['SMAAgreementTable', 'SMAAgreementLine', 'SMAServiceObjectRelation'],
+          doesNot: ['SMAServiceOrderTable', 'ProjInvoiceJour'],
+        },
         relations: [
           {
             from: 'SMAAgreementLine',
@@ -2842,16 +2865,24 @@ export const flows: Flow[] = [
         title: 'Service Orders',
         description: 'Create a customer-site service visit with one or more hour, item, expense, or fee lines. Orders can originate from an agreement or be created individually; this is the operational hub.',
         roles: ['Service'],
-        menuPaths: ['Service management > Service orders > Service orders'],
+        menuPaths: ['Service management > Service orders > Service orders',
+          'Service management > Perform periodic tasks > Service orders > Create service orders',
+        ],
         docs: [
           {
             title: 'Service orders',
             url: 'https://learn.microsoft.com/dynamics365/supply-chain/service-management/service-orders'
           }
         ],
-        pitfalls: ['Do not require an agreement for a one-time order', 'Item requirements require a project', 'Do not treat service-order invoice lines as a direct CustInvoiceTrans join'],
+        pitfalls: ['An order without an agreement is refused unless the service parameters allow unattached service orders; then the order needs a project instead', 'Item requirements require a project', 'Do not treat service-order invoice lines as a direct CustInvoiceTrans join',
+          'A project of type Time, a header project or an inactive project is refused on the order',
+        ],
         prerequisites: ['Customer and project context', 'An agreement and applicable agreement period only when agreement-linked', 'Service-object setup only when servicing an identified object'],
-        tables: ['SMAServiceOrderTable', 'SMAServiceOrderLine', 'CustTable'],
+        tables: ['SMAServiceOrderTable', 'SMAServiceOrderLine', 'CustTable', 'ProjTable', 'smmActivities'],
+        impact: {
+          creates: ['SMAServiceOrderTable', 'SMAServiceOrderLine', 'smmActivities'],
+          doesNot: ['ProjEmplTrans', 'ProjInvoiceJour', 'CustInvoiceJour'],
+        },
         relations: [
           {
             from: 'SMAServiceOrderTable',
@@ -2909,9 +2940,15 @@ export const flows: Flow[] = [
             url: 'https://learn.microsoft.com/en-us/dynamics365/supply-chain/service-management/dispatch-board'
           }
         ],
-        pitfalls: ['Do not make dispatch a mandatory predecessor to every billing action; the board is revisited as activities change.'],
+        pitfalls: ['Do not make dispatch a mandatory predecessor to every billing action; the board is revisited as activities change.',
+          'A visit is missing on the board: it shows only hour lines with a worker who is in a dispatch team, and only when the order stage and activity category match the service parameters',
+          'Moving or assigning a visit changes smmActivities, not the service order',
+        ],
         prerequisites: ['Service activities exist', 'Dispatch-team worker assignments and technician availability are maintained'],
-        tables: ['SMAServiceOrderTable', 'SMADispatchTeamTable', 'SMADispatchWorkerSetup', 'WrkCtrTable', 'ResResourceIdentifier'],
+        tables: ['SMAServiceOrderTable', 'SMADispatchTeamTable', 'SMADispatchWorkerSetup', 'smmActivities'],
+        impact: {
+          doesNot: ['SMAServiceOrderTable', 'SMAServiceOrderLine', 'ProjEmplTrans'],
+        },
         relations: [
           {
             from: 'SMADispatchWorkerSetup',
@@ -2935,9 +2972,16 @@ export const flows: Flow[] = [
             url: 'https://learn.microsoft.com/dynamics365/supply-chain/service-management/service-orders'
           }
         ],
-        pitfalls: ['Do not add a direct SMAServiceOrderLine > CustInvoiceTrans row without a probe', 'Do not include subscription fees here'],
+        pitfalls: ['Do not add a direct SMAServiceOrderLine > CustInvoiceTrans row without a probe', 'Post service orders does not create subscription fees; they come from Create subscription fee and can be on the same project invoice',
+          'Post service orders skips lines that are not signed off, and orders in a stage that does not allow posting',
+          'The four journal names in the service parameters must be filled before you post',
+        ],
         prerequisites: ['Completed service-order lines and project context', 'Required posting setup'],
-        tables: ['SMAServiceOrderTable', 'SMAServiceOrderLine', 'CustInvoiceTrans'],
+        tables: ['SMAServiceOrderTable', 'SMAServiceOrderLine', 'CustInvoiceTrans', 'ProjEmplTrans', 'ProjCostTrans', 'ProjItemTrans', 'ProjRevenueTrans', 'ProjProposalJour', 'ProjInvoiceJour', 'ProjJournalTable', 'ProjJournalTrans'],
+        impact: {
+          creates: ['ProjJournalTable', 'ProjJournalTrans', 'ProjEmplTrans', 'ProjCostTrans', 'ProjItemTrans', 'ProjRevenueTrans', 'ProjProposalJour', 'ProjInvoiceJour'],
+          doesNot: ['SMAServiceOrderTable', 'SMASubscriptionTable'],
+        },
         relations: [],
         approvals: ['Invoice approval workflow (optional)'],
         optional: true
@@ -2954,10 +2998,34 @@ export const flows: Flow[] = [
             url: 'https://learn.microsoft.com/dynamics365/supply-chain/service-management/service-subscriptions'
           }
         ],
-        pitfalls: ['The subscription group period code determines fee intervals; do not conflate subscription fees with service-order lines or invent an unverified fee-transaction table.'],
-        prerequisites: ['Time-and-materials project and service subscription group/period code'],
-        tables: ['SMASubscriptionTable'],
-        relations: [],
+        pitfalls: ['Each fee is a ProjRevenueTrans row with the subscription id on it; there is no separate fee table',
+          'No fee is created when the billing period of the subscription group has no lines in the chosen dates',
+        ],
+        prerequisites: [
+          'Active project',
+          'Subscription group with a billing period',
+        ],
+        tables: ['SMASubscriptionTable', 'SMASubscriptionGroup', 'ProjRevenueTrans', 'ProjTable'],
+        impact: {
+          creates: ['SMASubscriptionTable', 'ProjRevenueTrans'],
+          doesNot: ['SMAServiceOrderTable', 'CustInvoiceTrans'],
+        },
+        relations: [
+          {
+            from: 'SMASubscriptionTable',
+            to: 'SMASubscriptionGroup',
+            fields: ['SMASubscriptionTable.GroupId = SMASubscriptionGroup.GroupId'],
+            badge: 'declared FK',
+            note: 'The group decides how often a fee is created',
+          },
+          {
+            from: 'ProjRevenueTrans',
+            to: 'SMASubscriptionTable',
+            fields: ['ProjRevenueTrans.SMASubscriptionId = SMASubscriptionTable.SubscriptionId'],
+            badge: 'declared FK',
+            note: 'Leads from the fee back to the subscription',
+          },
+        ],
         optional: true
       }
     ],
@@ -8899,6 +8967,47 @@ export const tableDefs: Record<string, TableDef> = {
       { name: "AmountRecommend", type: "Real", note: "Amount recommended for the worker's award." },
       { name: "AmountTarget", type: "Real", note: "Target amount planned for the award." },
       { name: "CurrencyCode", type: "String", fkTarget: "Currency.CurrencyCode", note: "Currency the compensation amounts on this line are expressed in." },
+    ],
+  },
+
+  smmActivities: {
+    name: "smmActivities",
+    description: "One activity: an appointment, task or event. Service management uses it for the visit that is planned on the dispatch board.",
+    module: "Sales and Marketing",
+    fields: [
+      { name: "ActivityNumber", type: "String", note: "Activity id; other documents point to it." },
+      { name: "Purpose", type: "String", note: "Short text shown as the activity title." },
+      { name: "StartDateTime", type: "UtcDateTime", note: "Planned start; the dispatch board draws the activity from here." },
+      { name: "EndDateTime", type: "UtcDateTime", note: "Planned end." },
+      { name: "ActualEndDateTime", type: "UtcDateTime", note: "When the activity was really finished." },
+      { name: "ResponsibleWorker", type: "Int64", fkTarget: "HcmWorker.RecId", note: "Worker who does the job; assigning a technician on the dispatch board fills this field." },
+      { name: "Dispatched", type: "Enum", note: "Whether the activity has been dispatched." },
+      { name: "Closed", type: "Enum", note: "Whether the activity is closed." },
+      { name: "Location", type: "String", note: "Place of the appointment." },
+      { name: "TypeId", type: "String", fkTarget: "smmActivityTypeGroup.TypeId", note: "Activity type." },
+    ],
+  },
+
+  SMASubscriptionGroup: {
+    name: "SMASubscriptionGroup",
+    description: "Settings shared by a set of subscriptions: how often to invoice and whether revenue is accrued.",
+    module: "Service Management",
+    fields: [
+      { name: "GroupId", type: "String", note: "Subscription group id." },
+      { name: "Name", type: "String", note: "Name of the group." },
+      { name: "InvoicePeriodcode", type: "String", fkTarget: "ProjPeriodTable.PeriodId", note: "Billing period; without period lines in the chosen range no fee is created." },
+      { name: "AccueRevenue", type: "Enum", note: "Whether revenue is accrued instead of recognized with the invoice." },
+      { name: "AccuedPeriodcode", type: "String", fkTarget: "ProjPeriodTable.PeriodId", note: "Accrual period; required when revenue is accrued." },
+    ],
+  },
+
+  SMAServiceObjectGroup: {
+    name: "SMAServiceObjectGroup",
+    description: "Required grouping of service objects, set up before the first object.",
+    module: "Service Management",
+    fields: [
+      { name: "ServiceObjectGroup", type: "String", note: "Group id on each service object." },
+      { name: "Description", type: "String", note: "Name of the group." },
     ],
   },
 }
