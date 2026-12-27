@@ -2259,22 +2259,6 @@
         {
           "tables": [
             "Currency",
-            "BankAccountTrans",
-            "BankChequeTable",
-            "BankAccountTable",
-            "CompanyInfo"
-          ],
-          "score": 15,
-          "qualityClass": 2,
-          "reasonCodes": [
-            "business-key-joins",
-            "curated-tables",
-            "rare-relations"
-          ]
-        },
-        {
-          "tables": [
-            "Currency",
             "InventTrans",
             "InventTransOrigin",
             "SalesLine",
@@ -2286,6 +2270,22 @@
             "business-key-joins",
             "named-reference-joins",
             "curated-tables"
+          ]
+        },
+        {
+          "tables": [
+            "Currency",
+            "BankAccountTrans",
+            "BankChequeTable",
+            "BankAccountTable",
+            "CompanyInfo"
+          ],
+          "score": 15,
+          "qualityClass": 2,
+          "reasonCodes": [
+            "business-key-joins",
+            "curated-tables",
+            "rare-relations"
           ]
         },
         {
@@ -2626,6 +2626,20 @@
         {
           "tables": [
             "Currency",
+            "CustTrans",
+            "BankAccountTable",
+            "CompanyInfo"
+          ],
+          "score": 3,
+          "qualityClass": 1,
+          "reasonCodes": [
+            "weak-semantic-signal",
+            "curated-tables"
+          ]
+        },
+        {
+          "tables": [
+            "Currency",
             "CustPackingSlipTrans",
             "LogisticsAddressCountryRegion",
             "CompanyInfo"
@@ -2637,20 +2651,6 @@
             "generic-lookup-intermediate",
             "curated-tables",
             "rare-relations"
-          ]
-        },
-        {
-          "tables": [
-            "Currency",
-            "CustTrans",
-            "BankAccountTable",
-            "CompanyInfo"
-          ],
-          "score": 3,
-          "qualityClass": 1,
-          "reasonCodes": [
-            "weak-semantic-signal",
-            "curated-tables"
           ]
         },
         {
@@ -2730,39 +2730,6 @@
         {
           "tables": [
             "Currency",
-            "InventTransferLine",
-            "TmpTaxWorkTrans",
-            "SalesLine",
-            "CompanyInfo"
-          ],
-          "score": 13,
-          "qualityClass": 0,
-          "reasonCodes": [
-            "plumbing-detour",
-            "curated-tables",
-            "rare-relations"
-          ]
-        },
-        {
-          "tables": [
-            "Currency",
-            "InventTrans",
-            "InventTransOrigin",
-            "InventPendingRegistrationDetail",
-            "CompanyInfo"
-          ],
-          "score": 11,
-          "qualityClass": 0,
-          "reasonCodes": [
-            "plumbing-detour",
-            "named-reference-joins",
-            "curated-tables",
-            "rare-relations"
-          ]
-        },
-        {
-          "tables": [
-            "Currency",
             "ProjCostTrans",
             "SMAServiceOrderLine",
             "ProjEmplTrans",
@@ -2804,23 +2771,6 @@
           "qualityClass": 0,
           "reasonCodes": [
             "plumbing-detour",
-            "curated-tables",
-            "rare-relations"
-          ]
-        },
-        {
-          "tables": [
-            "Currency",
-            "ProjectRevenueLine",
-            "SourceDocumentLine",
-            "TrvExpTrans",
-            "CompanyInfo"
-          ],
-          "score": 11,
-          "qualityClass": 0,
-          "reasonCodes": [
-            "plumbing-detour",
-            "named-reference-joins",
             "curated-tables",
             "rare-relations"
           ]
@@ -2831,6 +2781,23 @@
             "ProjectRevenueLine",
             "SourceDocumentLine",
             "TrvRequisitionLine",
+            "CompanyInfo"
+          ],
+          "score": 11,
+          "qualityClass": 0,
+          "reasonCodes": [
+            "plumbing-detour",
+            "named-reference-joins",
+            "curated-tables",
+            "rare-relations"
+          ]
+        },
+        {
+          "tables": [
+            "Currency",
+            "ProjectRevenueLine",
+            "SourceDocumentLine",
+            "TrvExpTrans",
             "CompanyInfo"
           ],
           "score": 11,
@@ -2870,23 +2837,6 @@
           "qualityClass": 0,
           "reasonCodes": [
             "plumbing-detour",
-            "curated-tables",
-            "rare-relations"
-          ]
-        },
-        {
-          "tables": [
-            "Currency",
-            "VendPackingSlipTrans",
-            "SourceDocumentLine",
-            "ProjectRevenueLine",
-            "CompanyInfo"
-          ],
-          "score": 10,
-          "qualityClass": 0,
-          "reasonCodes": [
-            "plumbing-detour",
-            "named-reference-joins",
             "curated-tables",
             "rare-relations"
           ]
@@ -2944,7 +2894,7 @@
             "Currency",
             "VendPackingSlipTrans",
             "SourceDocumentLine",
-            "TrvExpTrans",
+            "ProjectRevenueLine",
             "CompanyInfo"
           ],
           "score": 10,
@@ -2962,6 +2912,23 @@
             "VendPackingSlipTrans",
             "SourceDocumentLine",
             "TrvRequisitionLine",
+            "CompanyInfo"
+          ],
+          "score": 10,
+          "qualityClass": 0,
+          "reasonCodes": [
+            "plumbing-detour",
+            "named-reference-joins",
+            "curated-tables",
+            "rare-relations"
+          ]
+        },
+        {
+          "tables": [
+            "Currency",
+            "VendPackingSlipTrans",
+            "SourceDocumentLine",
+            "TrvExpTrans",
             "CompanyInfo"
           ],
           "score": 10,
@@ -3003,6 +2970,38 @@
             "named-reference-joins",
             "curated-tables",
             "rare-relations"
+          ]
+        },
+        {
+          "tables": [
+            "Currency",
+            "CustPackingSlipTrans",
+            "SourceDocumentLine",
+            "ProjectRevenueLine",
+            "CompanyInfo"
+          ],
+          "score": 8,
+          "qualityClass": 0,
+          "reasonCodes": [
+            "plumbing-detour",
+            "named-reference-joins",
+            "curated-tables"
+          ]
+        },
+        {
+          "tables": [
+            "Currency",
+            "CustPackingSlipTrans",
+            "SourceDocumentLine",
+            "TrvExpTrans",
+            "CompanyInfo"
+          ],
+          "score": 8,
+          "qualityClass": 0,
+          "reasonCodes": [
+            "plumbing-detour",
+            "named-reference-joins",
+            "curated-tables"
           ]
         }
       ]
