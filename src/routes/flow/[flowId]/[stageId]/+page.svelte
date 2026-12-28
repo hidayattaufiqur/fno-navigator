@@ -72,15 +72,15 @@
 
   $: moreJoins = schemaOnlyJoins(schemaStageEdges, stageRelations, isDocumentedFk)
 
-  // Combined for graph: manual relations take visual precedence
-  $: allStageEdges = [...stageRelations, ...newSchemaEdges]
+  // The diagram shows the described joins; the schema fills in only where nothing is described
+  $: drawnRelations = stageRelations.length ? stageRelations : newSchemaEdges
 
-  // The most connected table is the hub; documented relations decide when there are any
+  // The diagram starts at the most connected table
   $: graphHub = (() => {
-    if (!allStageEdges.length) return null
+    if (!drawnRelations.length) return null
     // @type {Record<string, number>}
     const connectionCount = {}
-    for (const relation of stageRelations.length ? stageRelations : allStageEdges) {
+    for (const relation of drawnRelations) {
       connectionCount[relation.from] = (connectionCount[relation.from] ?? 0) + 1
       connectionCount[relation.to] = (connectionCount[relation.to] ?? 0) + 1
     }
@@ -236,7 +236,7 @@
         {#if graphHub}
           <section aria-labelledby="diagram-title">
             <h2 id="diagram-title">How the tables connect</h2>
-            <RelationGraph tableName={graphHub} relations={allStageEdges} />
+            <RelationGraph tableName={graphHub} relations={drawnRelations} />
           </section>
         {/if}
         <section aria-labelledby="tables-title">

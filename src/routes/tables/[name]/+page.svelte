@@ -54,6 +54,10 @@
 
   // Combined edges for the graph
   $: allEdges = [...data.relationsUsing, ...dedupedSchemaEdges]
+  // The diagram begins with the described joins; the schema is one click away
+  let withSchema = false
+  $: if (data.name) withSchema = false
+  $: drawSchema = withSchema || !data.relationsUsing.length
   $: allSigmaEdges = [...data.relationsUsing, ...dedupedSigmaSchemaEdges]
 
   // ── M3: List | Graph tabs (Q13 verbatim: Sigma after 24, SVG fallback) ─────
@@ -530,11 +534,18 @@
     {#if allEdges.length > 0}
       <SectionToggle bind:this={sectionRefs.graph} table={data.name} sectionId="graph" heading="Relation graph">
         <p class="mini">
-          {data.relationsUsing.length} documented relation{data.relationsUsing.length !== 1 ? 's' : ''}{schemaNeighbours.length > DIAGRAM_TABLES ? `, and ${DIAGRAM_TABLES} of ${schemaNeighbours.length} tables from the database schema` : schemaNeighbours.length ? `, and ${schemaNeighbours.length} table${schemaNeighbours.length !== 1 ? 's' : ''} from the database schema` : ''}.
+          {#if drawSchema}
+            With {drawnNeighbours.size < schemaNeighbours.length ? `${drawnNeighbours.size} of ` : ''}{schemaNeighbours.length} {schemaNeighbours.length === 1 ? 'table' : 'tables'} from the database schema.
+          {:else}
+            Only the joins that the process stages describe.
+          {/if}
           {#if $fkLoadState === 'loading'}Loading the schema…{/if}
         </p>
         <div class="seg views" role="tablist" aria-label="Relation graph view">
-          <button type="button" role="tab" aria-selected={activeTab === 'list'} on:click={() => setTab('list')}>Diagram</button>
+          <button type="button" role="tab" aria-selected={activeTab === 'list' && !withSchema} on:click={() => { withSchema = false; setTab('list') }}>Diagram</button>
+          {#if data.relationsUsing.length && dedupedSchemaEdges.length}
+            <button type="button" role="tab" aria-selected={activeTab === 'list' && withSchema} on:click={() => { withSchema = true; setTab('list') }}>With schema joins</button>
+          {/if}
           <button type="button" role="tab" aria-selected={activeTab === 'graph'} on:click={() => setTab('graph')}>3D graph</button>
         </div>
 
@@ -577,7 +588,7 @@
             </ForceGraph3D>
           </div>
         {:else}
-          <RelationGraph tableName={data.name} relations={allEdges} />
+          <RelationGraph here tableName={data.name} relations={drawSchema ? allEdges : data.relationsUsing} />
         {/if}
       </SectionToggle>
     {/if}

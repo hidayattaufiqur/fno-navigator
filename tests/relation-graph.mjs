@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { joinEdges, schemaOnlyJoins } from '../src/lib/graph/joinEdges.js'
-import { nameLines, orbitCost, orbitOrder, orbitPoints } from '../src/lib/graph/orbitOrder.js'
+import { joinLine, joinTree, nameLines } from '../src/lib/graph/joinTree.js'
+import { flows } from '../src/lib/data/flows.ts'
 
 const schema = (from, fromField, to, toField) => ({ from, to, fields: [`${from}.${fromField} → ${to}.${toField}`], source: 'schema' })
 const mirrored = (a, aField, b, bField) => [schema(a, aField, b, bField), schema(b, bField, a, aField)]
@@ -41,23 +42,63 @@ const none = () => false
   const withRemark = [{ from: 'LedgerJournalTrans', to: 'CustTrans', fields: ['LedgerJournalTrans.Voucher → CustTrans.Voucher (after posting)'] }]
   assert.deepEqual(schemaOnlyJoins(mirrored('LedgerJournalTrans', 'Voucher', 'CustTrans', 'Voucher'), withRemark, none), [], 'a remark after a documented join must not bring it back as a schema join (FIELD_PAIR)')
 }
-{
-  const names = ['A', 'B', 'C', 'D', 'E', 'F']
-  const pairs = [['A', 'D'], ['B', 'E'], ['C', 'F']]
-  const order = orbitOrder(names, pairs)
-  assert.deepEqual([...order].sort(), names, 'ordering must keep every table')
-  assert.equal(orbitCost(order, pairs), 0, 'three separate pairs can always be drawn without crossings')
-}
-for (let count = 1; count <= 60; count++) {
-  const { points } = orbitPoints(count, 214, 180, 46)
-  assert.equal(points.length, count, 'every table needs a place (orbitPoints)')
-  const withCentre = [{ x: 0, y: 0 }, ...points]
-  withCentre.forEach((p, i) => withCentre.slice(i + 1).forEach((q) => {
-    assert.ok(Math.abs(p.x - q.x) >= 180 || Math.abs(p.y - q.y) >= 46, `boxes overlap with ${count} tables (orbitPoints)`)
+
+const size = (name) => ({ w: Math.max(...nameLines(name).map((line) => line.length)) * 8 + 24, h: nameLines(name).length * 16 + 14 })
+const star = (count) => Array.from({ length: count }, (_, i) => ({ from: 'Centre', to: `Table${i}` }))
+
+function assertApart(boxes, where) {
+  const list = [...boxes]
+  list.forEach(([a, p], i) => list.slice(i + 1).forEach(([b, q]) => {
+    assert.ok(Math.abs(p.x - q.x) >= (p.w + q.w) / 2 || Math.abs(p.y - q.y) >= (p.h + q.h) / 2, `${a} and ${b} overlap in ${where} (joinTree)`)
   }))
+}
+
+/** Points along a drawn line, without its ends. */
+function pointsOn(join, boxes) {
+  const [x0, y0, x1, y1, x2, y2, x3, y3] = joinLine(join, boxes).d.match(/-?[\d.]+/g).map(Number)
+  return Array.from({ length: 39 }, (_, i) => {
+    const t = (i + 1) / 40, u = 1 - t
+    const at = (a, b, c, d) => u ** 3 * a + 3 * u * u * t * b + 3 * u * t * t * c + t ** 3 * d
+    return { x: at(x0, x1, x2, x3), y: at(y0, y1, y2, y3) }
+  })
+}
+
+function crossings(joins, boxes) {
+  const paths = joins.map((join) => pointsOn(join, boxes))
+  const turn = (a, b, c) => Math.sign((b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x))
+  const cross = (a, b, c, d) => turn(a, b, c) * turn(a, b, d) < 0 && turn(c, d, a) * turn(c, d, b) < 0
+  let count = 0
+  paths.forEach((p, i) => paths.slice(i + 1).forEach((q) => {
+    if (p.some((a, k) => k && q.some((c, m) => m && cross(p[k - 1], a, q[m - 1], c)))) count++
+  }))
+  return count
+}
+
+for (let count = 1; count <= 60; count++) {
+  const { boxes } = joinTree(star(count), 'Centre', size)
+  assert.equal(boxes.size, count + 1, 'every table needs a place (joinTree)')
+  assertApart(boxes, `a star of ${count}`)
+}
+for (const flow of flows) {
+  for (const stage of flow.stages.filter((s) => s.relations?.length)) {
+    const where = `${flow.id}/${stage.id}`
+    const joins = joinEdges(stage.relations, none)
+    const joinsOf = (name) => joins.filter((join) => join.from === name || join.to === name).length
+    const start = joins.flatMap((join) => [join.from, join.to]).sort((a, b) => joinsOf(b) - joinsOf(a))[0]
+    const { boxes } = joinTree(joins, start, size, 660)
+    assert.deepEqual(new Set(boxes.keys()), new Set(joins.flatMap((join) => [join.from, join.to])), `${where} must show every table (joinTree)`)
+    assertApart(boxes, where)
+    assert.equal(crossings(joins, boxes), 0, `lines cross in ${where} (joinTree)`)
+    for (const join of joins) {
+      for (const [name, box] of boxes) {
+        const hit = pointsOn(join, boxes).some((p) => Math.abs(p.x - box.x) < box.w / 2 && Math.abs(p.y - box.y) < box.h / 2)
+        assert.ok(!hit, `the line ${join.from} to ${join.to} runs under ${name} in ${where} (joinLine)`)
+      }
+    }
+  }
 }
 for (const name of ['CustTable', 'SalesQuotationTable', 'SubledgerVoucherGeneralJournalEntry', 'DimensionAttributeValueCombination']) {
   assert.equal(nameLines(name).join(''), name, 'a table name is shown in full (nameLines)')
-  assert.ok(nameLines(name).every((line) => line.length <= 21), `${name} must fit in two short lines (nameLines)`)
+  assert.ok(nameLines(name).every((line) => line.length <= 19), `${name} must fit in two short lines (nameLines)`)
 }
-console.log('OK relation graph — joins drawn once, direction only with proof, order without crossings, boxes apart')
+console.log('OK relation graph — joins drawn once, direction only with proof, no crossing lines in any step, boxes apart')
