@@ -230,11 +230,16 @@
       ],
       "tiers": [
         "D",
-        "C",
-        "A"
+        "A",
+        "D"
       ],
       "weakestTier": "D",
-      "why": "ARBITRATED: Follows the order to its invoice, and the invoice to the customer transaction. Shorter paths through Currency only share a currency code, so they match unrelated records."
+      "why": "ARBITRATED: Follows the order to its invoice, and the invoice to the customer transaction. Shorter paths through Currency only share a currency code, so they match unrelated records.",
+      "joins": [
+        "SalesLine.SalesId \u2192 SalesTable.SalesId",
+        "CustInvoiceJour.SalesId \u2192 SalesTable.SalesId",
+        "CustTrans.Voucher \u2192 CustInvoiceJour.LedgerVoucher"
+      ]
     },
     {
       "id": "custtrans-salesline-otc",
@@ -250,12 +255,17 @@
         "SalesLine"
       ],
       "tiers": [
+        "D",
         "A",
-        "C",
         "D"
       ],
       "weakestTier": "D",
-      "why": "Reverse of SalesLine \u2192 CustTrans: Follows the customer transaction to its invoice, and the invoice to the order. Shorter paths through Currency only share a currency code, so they match unrelated records."
+      "why": "Reverse of SalesLine \u2192 CustTrans: Follows the customer transaction to its invoice, and the invoice to the order. Shorter paths through Currency only share a currency code, so they match unrelated records.",
+      "joins": [
+        "CustTrans.Voucher \u2192 CustInvoiceJour.LedgerVoucher",
+        "CustInvoiceJour.SalesId \u2192 SalesTable.SalesId",
+        "SalesLine.SalesId \u2192 SalesTable.SalesId"
+      ]
     },
     {
       "id": "custtable-custtrans-otc",
@@ -376,11 +386,15 @@
         "InventTrans"
       ],
       "tiers": [
-        "A",
+        "D",
         "A"
       ],
-      "weakestTier": "A",
-      "why": "ARBITRATED (was InventDim): same normalisation as SalesLine \u2014 InventTransId is carried by InventTransOrigin."
+      "weakestTier": "D",
+      "why": "ARBITRATED (was InventDim): same normalisation as SalesLine \u2014 InventTransId is carried by InventTransOrigin.",
+      "joins": [
+        "PurchLine.InventTransId \u2192 InventTransOrigin.InventTransId",
+        "InventTrans.InventTransOrigin \u2192 InventTransOrigin.RecId"
+      ]
     },
     {
       "id": "inventtrans-purchline-p2p",
@@ -396,10 +410,14 @@
       ],
       "tiers": [
         "A",
-        "A"
+        "D"
       ],
-      "weakestTier": "A",
-      "why": "Reverse of PurchLine \u2192 InventTrans: ARBITRATED (was InventDim): same normalisation as SalesLine \u2014 InventTransId is carried by InventTransOrigin."
+      "weakestTier": "D",
+      "why": "Reverse of PurchLine \u2192 InventTrans: ARBITRATED (was InventDim): same normalisation as SalesLine \u2014 InventTransId is carried by InventTransOrigin.",
+      "joins": [
+        "InventTrans.InventTransOrigin \u2192 InventTransOrigin.RecId",
+        "PurchLine.InventTransId \u2192 InventTransOrigin.InventTransId"
+      ]
     },
     {
       "id": "purchtable-vendtable-p2p",
@@ -413,10 +431,13 @@
         "VendTable"
       ],
       "tiers": [
-        "A"
+        "D"
       ],
-      "weakestTier": "A",
-      "why": "Direct on OrderAccount."
+      "weakestTier": "D",
+      "why": "Direct on OrderAccount.",
+      "joins": [
+        "PurchTable.OrderAccount \u2192 VendTable.AccountNum"
+      ]
     },
     {
       "id": "vendtable-purchtable-p2p",
@@ -430,10 +451,13 @@
         "PurchTable"
       ],
       "tiers": [
-        "A"
+        "D"
       ],
-      "weakestTier": "A",
-      "why": "Reverse of PurchTable \u2192 VendTable: Direct on OrderAccount."
+      "weakestTier": "D",
+      "why": "Reverse of PurchTable \u2192 VendTable: Direct on OrderAccount.",
+      "joins": [
+        "PurchTable.OrderAccount \u2192 VendTable.AccountNum"
+      ]
     },
     {
       "id": "vendinvoicejour-vendtrans-p2p",
@@ -553,10 +577,13 @@
         "VendInvoiceJour"
       ],
       "tiers": [
-        "A"
+        "D"
       ],
-      "weakestTier": "A",
-      "why": "Invoice line to invoice header."
+      "weakestTier": "D",
+      "why": "Invoice line to invoice header. An invoice number is not unique on its own, so also match PurchID, InvoiceDate, numberSequenceGroup and InternalInvoiceId.",
+      "joins": [
+        "VendInvoiceTrans.InvoiceId \u2192 VendInvoiceJour.InvoiceId"
+      ]
     },
     {
       "id": "vendinvoicejour-vendinvoicetrans-p2p",
@@ -570,10 +597,13 @@
         "VendInvoiceTrans"
       ],
       "tiers": [
-        "A"
+        "D"
       ],
-      "weakestTier": "A",
-      "why": "Reverse of VendInvoiceTrans \u2192 VendInvoiceJour: Invoice line to invoice header."
+      "weakestTier": "D",
+      "why": "Reverse of VendInvoiceTrans \u2192 VendInvoiceJour: Invoice line to invoice header. An invoice number is not unique on its own, so also match PurchID, InvoiceDate, numberSequenceGroup and InternalInvoiceId.",
+      "joins": [
+        "VendInvoiceTrans.InvoiceId \u2192 VendInvoiceJour.InvoiceId"
+      ]
     },
     {
       "id": "purchtable-vendpackingslipjour-p2p",
@@ -938,7 +968,10 @@
         "A"
       ],
       "weakestTier": "A",
-      "why": "Item to its item-group assignment."
+      "why": "Item to its item-group assignment. Item numbers can repeat in another company, so also match ItemDataAreaId to the dataAreaId of the item.",
+      "joins": [
+        "InventItemGroupItem.ItemId \u2192 InventTable.ItemId"
+      ]
     },
     {
       "id": "inventitemgroupitem-inventtable-inv",
@@ -955,7 +988,10 @@
         "A"
       ],
       "weakestTier": "A",
-      "why": "Reverse of InventTable \u2192 InventItemGroupItem: Item to its item-group assignment."
+      "why": "Reverse of InventTable \u2192 InventItemGroupItem: Item to its item-group assignment. Item numbers can repeat in another company, so also match ItemDataAreaId to the dataAreaId of the item.",
+      "joins": [
+        "InventItemGroupItem.ItemId \u2192 InventTable.ItemId"
+      ]
     },
     {
       "id": "inventsum-inventdim-inv",
@@ -1280,7 +1316,11 @@
         "A"
       ],
       "weakestTier": "A",
-      "why": "ARBITRATED (was Currency): LedgerJournalTrans.LedgerDimension is an FK (RecId) to DimensionAttributeValueCombination, which holds MainAccount as an FK itself. That is the relational spine of the GL."
+      "why": "ARBITRATED (was Currency): LedgerJournalTrans.LedgerDimension is an FK (RecId) to DimensionAttributeValueCombination, which holds MainAccount as an FK itself. That is the relational spine of the GL.",
+      "joins": [
+        "DimensionAttributeValueCombination.MainAccount \u2192 MainAccount.RecId",
+        "LedgerJournalTrans.LedgerDimension \u2192 DimensionAttributeValueCombination.RecId"
+      ]
     },
     {
       "id": "ledgerjournaltrans-mainaccount-rtr",
@@ -1299,7 +1339,11 @@
         "A"
       ],
       "weakestTier": "A",
-      "why": "Reverse of MainAccount \u2192 LedgerJournalTrans: ARBITRATED (was Currency): LedgerJournalTrans.LedgerDimension is an FK (RecId) to DimensionAttributeValueCombination, which holds MainAccount as an FK itself. That is the relational spine of the GL."
+      "why": "Reverse of MainAccount \u2192 LedgerJournalTrans: ARBITRATED (was Currency): LedgerJournalTrans.LedgerDimension is an FK (RecId) to DimensionAttributeValueCombination, which holds MainAccount as an FK itself. That is the relational spine of the GL.",
+      "joins": [
+        "LedgerJournalTrans.LedgerDimension \u2192 DimensionAttributeValueCombination.RecId",
+        "DimensionAttributeValueCombination.MainAccount \u2192 MainAccount.RecId"
+      ]
     }
   ]
 }
