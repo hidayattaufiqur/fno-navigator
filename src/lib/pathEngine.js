@@ -818,7 +818,7 @@ export function findPaths(
     const hit = byKey.get(key)
     // Two tables can declare several relations. The arbitrated chain names the one it means,
     // because the ranking keeps the variant with a bridge risk or a better index.
-    const pinned = (canonicalJoins && rebuildChain(chain, canonicalJoins)) ?? hit ?? rebuildChain(chain)
+    const pinned = canonicalJoins ? rebuildChain(chain, canonicalJoins) : (hit ?? rebuildChain(chain))
     if (pinned) {
       pinned.canonical = true
       if (hit) ranked.splice(ranked.indexOf(hit), 1)

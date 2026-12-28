@@ -151,6 +151,7 @@
         if (!m.has(revKey)) {
           m.set(revKey, reversed)
           w.set(revKey, p.why ?? '')
+          if (p.joins) j.set(revKey, [...p.joins].reverse())
         }
       }
       canonicalMap = m
