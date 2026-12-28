@@ -16,6 +16,10 @@
   $: flow = data.flow
   $: stage = data.stage
 
+  // The first sentence says what the step does; the rest is detail
+  $: lead = stage.description.match(/^.+?[.!?](?=\s+[A-Z])/)?.[0] ?? stage.description
+  $: rest = stage.description.slice(lead.length)
+
   // Only reset role filter when navigating to a *different* flow
   let activeFlowId = ''
   $: {
@@ -137,7 +141,7 @@
     <header>
       <h1>{stage.title}</h1>
       <p class="facts"><span class="position">{position}</span>{#if stage.roles.length}<span>Done by {stage.roles.join(', ')}</span>{/if}</p>
-      <p class="lede">{stage.description}</p>
+      <p class="lede"><strong>{lead}</strong>{rest}</p>
     </header>
 
     {#if stage.menuPaths.length}
@@ -405,6 +409,17 @@
   }
   header .lede {
     width: 100%;
+    max-width: 96ch;
+    margin-top: 4px;
+    color: var(--clr-text);
+    font-size: 16px;
+  }
+  header .lede strong {
+    display: block;
+    margin-bottom: 2px;
+    font-size: 20px;
+    font-weight: 600;
+    line-height: 1.35;
   }
 
   .sign {
