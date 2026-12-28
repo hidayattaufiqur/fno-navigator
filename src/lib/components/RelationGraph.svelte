@@ -128,6 +128,8 @@
   let orbit = $derived(orbitPoints(satellites.length, reach, widest, tallest))
   let canvasWidth  = $derived(Math.max(boxWidth, 2 * reach + widest + 28))
   let canvasHeight = $derived(orbit.bottom - orbit.top + 2 * 44)
+  // a little too wide: shrink it to fit; much too wide: keep it readable and let it scroll
+  let scale = $derived(boxWidth / canvasWidth > 0.84 ? boxWidth / canvasWidth : 1)
   let centerX = $derived(canvasWidth  / 2)
   let centerY = $derived(44 - orbit.top)
 
@@ -225,8 +227,8 @@
     <svg
       bind:this={svgEl}
       viewBox="{panX} {panY} {canvasWidth / zoom} {canvasHeight / zoom}"
-      width={canvasWidth}
-      height={canvasHeight}
+      width={canvasWidth * scale}
+      height={canvasHeight * scale}
       style="cursor: {isDragging ? 'grabbing' : 'grab'};"
       role="img"
       aria-label="Table relation graph for {tableName}"

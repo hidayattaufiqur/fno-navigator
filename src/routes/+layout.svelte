@@ -185,6 +185,7 @@
     color: var(--clr-text-muted);
     font-weight: 600;
     text-decoration: none;
+    white-space: nowrap;
   }
   .top-nav svg {
     display: none;
