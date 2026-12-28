@@ -3,6 +3,12 @@
   import SiteSearch from '$lib/components/SiteSearch.svelte'
 
   const stageCount = flows.reduce((sum, flow) => sum + flow.stages.length, 0)
+
+  function steps(flow) {
+    const optional = flow.stages.filter((stage) => stage.optional).length
+    const main = flow.stages.length - optional
+    return `${main} step${main !== 1 ? 's' : ''}${optional ? `, ${optional} optional` : ''}`
+  }
 </script>
 
 <svelte:head>
@@ -11,250 +17,134 @@
 </svelte:head>
 
 <header>
-  <div>
-    <h1>Find your way in D365 Finance &amp; Operations</h1>
-    <p class="lede">See where a process step lives, what it posts, what goes wrong, and which tables are behind it.</p>
-  </div>
+  <h1>Find your way in D365 Finance &amp; Operations</h1>
+  <p class="lede">See where a process step lives, what it posts, what goes wrong, and which tables are behind it.</p>
   <SiteSearch id="home-search" floating />
 </header>
 
-<section class="map" aria-labelledby="map-title">
-  <div class="map-head">
-    <h2 id="map-title">{flows.length} processes, {stageCount} stages</h2>
-    <p class="key" aria-hidden="true">
-      <span><i class="stop"></i> Main step</span>
-      <span><i class="stop optional"></i> Optional step</span>
-    </p>
-  </div>
-
-  {#each flows as flow}
-    <article data-module={flow.module}>
-      <div class="name">
-        <h3><a href="/flow/{flow.id}/{flow.stages[0].id}">{flow.title}</a> <span class="module">{flow.module}</span></h3>
-        <p class="mini" title={flow.summary}>{flow.summary}</p>
-      </div>
-      <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-      <ol aria-label="Stages of {flow.title}">
-        {#each flow.stages as stage}
-          <li class:optional={stage.optional}>
-            <a href="/flow/{flow.id}/{stage.id}">
-              <i class="stop" class:optional={stage.optional}></i>
-              <span>{stage.title}{#if stage.optional}<span class="sr">, optional</span>{/if}</span>
-            </a>
-          </li>
-        {/each}
-      </ol>
-    </article>
-  {/each}
+<section aria-labelledby="processes-title">
+  <h2 id="processes-title">Processes <span>{flows.length} processes, {stageCount} stages</span></h2>
+  <ul class="cards">
+    {#each flows as flow}
+      <li data-module={flow.module}>
+        <a href="/flow/{flow.id}/{flow.stages[0].id}">
+          <span class="module">{flow.module}</span>
+          <strong>{flow.title}</strong>
+          <span class="summary">{flow.summary}</span>
+          <span class="steps">{steps(flow)}</span>
+        </a>
+      </li>
+    {/each}
+  </ul>
 </section>
 
-<section class="tools" aria-label="Tools">
-  <a href="/tables">
-    <strong>Look up a table</strong>
-    <span>Fields, relations and the stages that use it, for {allTableNames.length} tables.</span>
-  </a>
-  <a href="/find">
-    <strong>Find a path between two tables</strong>
-    <span>See which joins connect them, field by field, and copy the X++.</span>
-  </a>
+<section aria-labelledby="tools-title">
+  <h2 id="tools-title">Tables</h2>
+  <ul class="cards tools">
+    <li>
+      <a href="/tables">
+        <strong>Look up a table</strong>
+        <span class="summary">Fields, relations and the stages that use it, for {allTableNames.length} tables.</span>
+      </a>
+    </li>
+    <li>
+      <a href="/find">
+        <strong>Find a path between two tables</strong>
+        <span class="summary">See which joins connect them, field by field, and copy the X++.</span>
+      </a>
+    </li>
+  </ul>
 </section>
 
 <style>
   header {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-    gap: 16px 48px;
-    align-items: start;
-    margin-bottom: 26px;
+    max-width: 760px;
+    margin: 14px 0 30px;
   }
   .lede {
-    margin-top: 6px;
+    margin: 6px 0 16px;
   }
-
-  .map-head {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: baseline;
-    justify-content: space-between;
-    gap: 6px 24px;
-    padding-bottom: 8px;
-    border-bottom: 1px solid var(--clr-border-subtle);
+  section + section {
+    margin-top: 26px;
   }
-  .key {
-    display: flex;
-    gap: 18px;
+  h2 {
+    margin-bottom: 10px;
+  }
+  h2 span {
+    margin-left: 8px;
     color: var(--clr-text-muted);
     font-size: 13px;
-  }
-  .key span {
-    display: inline-flex;
-    align-items: center;
-    gap: 7px;
-  }
-  .key .stop {
-    --line: var(--clr-text-muted);
-    --line-dim: color-mix(in srgb, var(--clr-text-muted) 38%, var(--clr-bg));
-    position: static;
+    font-weight: 400;
+    letter-spacing: 0;
   }
 
-  article {
+  .cards {
     display: grid;
-    grid-template-columns: 290px minmax(0, 1fr);
-    gap: 28px;
-    padding: 12px 0 10px;
-    border-bottom: 1px solid var(--clr-border-subtle);
-  }
-  h3 {
-    font-size: 16px;
-    font-weight: 700;
-  }
-  h3 a {
-    color: var(--clr-text);
-    text-decoration: none;
-  }
-  h3 a:hover {
-    text-decoration: underline;
-  }
-  .module {
-    margin-left: 6px;
-    color: var(--mod-clr);
-    font-size: 13px;
-    font-weight: 600;
-  }
-  .name .mini {
-    display: -webkit-box;
-    margin-top: 2px;
-    overflow: hidden;
-    line-height: 1.35;
-    -webkit-box-orient: vertical;
-    -webkit-line-clamp: 2;
-    line-clamp: 2;
-  }
-
-  ol {
-    display: flex;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 14px;
     list-style: none;
   }
-  li {
-    position: relative;
-    flex: 1 1 0;
-    min-width: 0;
+  .cards.tools {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
-  /* the line itself runs from stop to stop */
-  li:not(:last-child)::before {
-    content: '';
-    position: absolute;
-    top: 7px;
-    left: 9px;
-    right: -9px;
-    height: 4px;
-    background: var(--line);
-  }
-  li a {
-    position: relative;
-    display: block;
+  .cards a {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
     height: 100%;
-    padding: 23px 12px 2px 0;
-    color: var(--clr-text);
-    font-size: 14px;
-    font-weight: 600;
-    line-height: 1.25;
-    text-decoration: none;
-    overflow-wrap: break-word;
-  }
-  li.optional a {
-    color: var(--clr-text-faint);
-    font-weight: 400;
-  }
-  .stop {
-    position: absolute;
-    top: 0;
-    left: 0;
-    width: 18px;
-    height: 18px;
-    border: 4px solid var(--line);
-    border-radius: 50%;
-    background: var(--clr-bg);
-    transition: background 0.12s;
-  }
-  /* smaller, faded, and the line stops short of it: visible without reading */
-  .stop.optional {
-    top: 3px;
-    left: 3px;
-    width: 12px;
-    height: 12px;
-    border-width: 3px;
-    border-color: var(--line-dim);
-    box-shadow: 0 0 0 4px var(--clr-bg);
-  }
-  li a:hover,
-  li a:focus-visible {
-    color: var(--clr-text);
-    text-decoration: underline;
-  }
-  li a:hover .stop,
-  li a:focus-visible .stop {
-    background: var(--clr-text);
-  }
-  .sr {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-  }
-
-  .tools {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 12px;
-    margin-top: 24px;
-  }
-  .tools a {
-    padding: 12px 16px;
+    padding: 14px 16px;
+    border: 1px solid var(--clr-border-subtle);
+    border-top: 3px solid var(--line, var(--clr-border));
     border-radius: 8px;
     background: var(--clr-surface);
     color: var(--clr-text);
     text-decoration: none;
+    transition: background 0.12s, border-color 0.12s;
   }
-  .tools a:hover {
+  .cards a:hover {
+    border-color: var(--line, var(--clr-text-muted));
     background: var(--clr-surface-raised);
   }
-  .tools strong {
-    display: block;
+  .module {
+    margin-bottom: 8px;
+    padding: 0 8px;
+    border-radius: 4px;
+    background: color-mix(in srgb, var(--line) 16%, var(--clr-bg));
+    color: var(--mod-clr);
+    font-size: 13px;
+    font-weight: 600;
+    line-height: 22px;
   }
-  .tools span {
+  strong {
+    font-size: 17px;
+    line-height: 1.3;
+  }
+  .summary {
+    margin-top: 4px;
     color: var(--clr-text-muted);
     font-size: 14px;
+    line-height: 1.45;
+  }
+  .steps {
+    margin-top: auto;
+    padding-top: 12px;
+    color: var(--clr-text-muted);
+    font-size: 13px;
   }
 
-  @media (max-width: 1280px) {
-    article {
-      grid-template-columns: minmax(0, 1fr);
-      gap: 8px;
+  @media (max-width: 1180px) {
+    .cards {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
     }
   }
-  @media (max-width: 960px) {
-    header,
-    .tools {
+  @media (max-width: 720px) {
+    header {
+      margin: 0 0 24px;
+    }
+    .cards,
+    .cards.tools {
       grid-template-columns: minmax(0, 1fr);
-    }
-    article {
-      gap: 12px;
-      padding: 16px 0 12px;
-    }
-    /* swipe along the line; the cut-off stop shows there is more */
-    ol {
-      margin: 0 -16px;
-      padding: 0 16px;
-      overflow-x: auto;
-      scrollbar-width: none;
-    }
-    li {
-      flex: 0 0 122px;
-    }
-    li a {
-      min-height: 60px;
+      gap: 10px;
     }
   }
 </style>

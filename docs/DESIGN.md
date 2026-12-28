@@ -5,7 +5,7 @@ and how those tables connect. The design has to make that quick to find and easy
 
 ## Idea: a line map
 
-A process is a line, a stage is a stop. The same mark returns everywhere, so a visitor learns it once.
+A process is a line, a stage is a stop. A visitor meets the line inside a process, one at a time.
 
 - Every process has its own colour (`--line`). Lines, stops, the small ring next to a name and the boxes in a diagram use it.
 - A main stage is a large ring. An optional stage is a small faded ring (`--line-dim`), and the line stops short of it:
@@ -17,7 +17,7 @@ A process is a line, a stage is a stop. The same mark returns everywhere, so a v
 
 | Page | First | Then |
 |---|---|---|
-| Home | Search | The eight processes as lines, all on one laptop screen |
+| Home | Search | One calm card per process, all on one laptop screen, and the two table tools. No lines here: eight of them at once are too much |
 | Stage | Where to find it in the menu | Left: what goes wrong, what it writes, needed first. Right: the diagram and the tables. Below: the joins |
 | Tables | Search and module filter | One row per table: name, what it holds, use in stages |
 | Table | What it holds, its fields | Stages, relations, diagram, foreign keys, standard methods (folded) |
