@@ -104,7 +104,7 @@
       id="table-search"
       class="input"
       type="search"
-      placeholder="SalesTable, CustAccount, exchange rate"
+      placeholder="Table name, field name or a word like exchange rate"
       autocomplete="off"
       spellcheck="false"
       bind:value={searchQuery}
@@ -132,12 +132,9 @@
                     <a href="/flow/{usage.flowId}/{usage.stageId}">{usage.flowTitle}: {usage.stageTitle}</a>
                   {/each}
                 </p>
-              {:else}
-                <p class="mini">
-                  {usages.length ? `Used in ${usages.length} stage${usages.length !== 1 ? 's' : ''}` : 'Reference only, not used in a stage'}
-                </p>
               {/if}
             </div>
+            <p class="mini use">{usages.length ? `Used in ${usages.length} stage${usages.length !== 1 ? 's' : ''}` : 'Reference only'}</p>
           </li>
         {/each}
       </ul>
@@ -165,10 +162,11 @@
 
 <style>
   header {
-    margin-bottom: 32px;
-  }
-  header .lede {
-    margin-top: 10px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 2px 18px;
+    margin-bottom: 16px;
   }
   .modules {
     display: grid;
@@ -177,15 +175,15 @@
     display: flex;
     align-items: center;
     gap: 11px;
-    min-height: 40px;
-    padding: 0 12px;
+    min-height: 32px;
+    padding: 0 10px;
     border: 0;
     border-radius: var(--r);
     background: none;
     text-align: left;
   }
   .modules button:first-child {
-    padding-left: 35px;
+    padding-left: 33px;
   }
   .modules button:hover {
     background: var(--clr-surface);
@@ -197,13 +195,13 @@
   .modules small {
     margin-left: auto;
     color: var(--clr-text-muted);
-    font-size: 14px;
+    font-size: 13px;
     font-weight: 400;
     font-variant-numeric: tabular-nums;
   }
 
   .count {
-    margin: 18px 0 10px;
+    margin: 10px 0 6px;
     color: var(--clr-text-muted);
   }
   .rows {
@@ -212,13 +210,14 @@
   .rows li {
     position: relative;
     display: grid;
-    grid-template-columns: minmax(0, 270px) minmax(0, 1fr);
-    gap: 4px 28px;
-    padding: 15px 12px;
+    grid-template-columns: minmax(0, 250px) minmax(0, 1fr) 106px;
+    gap: 2px 24px;
+    padding: 8px 12px;
     margin: 0 -12px;
     border-top: 1px solid var(--clr-border-subtle);
     content-visibility: auto;
-    contain-intrinsic-size: auto 84px;
+    contain-intrinsic-size: auto 60px;
+    font-size: 14px;
   }
   .rows li:hover {
     background: var(--clr-surface);
@@ -234,20 +233,19 @@
   }
   .name .line-name {
     display: flex;
-    margin-top: 5px;
+    margin-top: 1px;
     color: var(--clr-text-muted);
-    font-size: 14px;
+    font-size: 13px;
     font-weight: 400;
   }
-  .rows .mini {
-    margin-top: 3px;
+  .use {
+    text-align: right;
   }
   .usages {
     display: flex;
     flex-wrap: wrap;
     gap: 4px 18px;
-    margin-top: 6px;
-    font-size: 15px;
+    margin-top: 3px;
   }
   .usages a {
     position: relative;
@@ -257,8 +255,8 @@
     display: grid;
     justify-items: start;
     gap: 14px;
-    margin-top: 18px;
-    padding: 24px;
+    margin-top: 12px;
+    padding: 16px;
     border-radius: 8px;
     background: var(--clr-surface);
   }
@@ -302,6 +300,13 @@
     }
     .name .line-name {
       margin-top: 0;
+    }
+    .rows li {
+      padding-block: 12px;
+      font-size: 15px;
+    }
+    .use {
+      text-align: left;
     }
     .usages {
       gap: 0;

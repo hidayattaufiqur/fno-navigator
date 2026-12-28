@@ -135,10 +135,9 @@
 
   <div class="stage">
     <header>
-      <p class="where"><span class="line-name">{flow.title}</span> <span class="position">{position}</span></p>
       <h1>{stage.title}</h1>
+      <p class="facts"><span class="position">{position}</span>{#if stage.roles.length}<span>Done by {stage.roles.join(', ')}</span>{/if}</p>
       <p class="lede">{stage.description}</p>
-      {#if stage.roles.length}<p class="roles">Done by {stage.roles.join(', ')}</p>{/if}
     </header>
 
     {#if stage.menuPaths.length}
@@ -156,8 +155,8 @@
       </section>
     {/if}
 
-    <div class="answers">
-      <div class="first">
+    <div class="overview">
+      <div class="info">
         {#if stage.pitfalls.length}
           <section class="pitfalls" id="pitfalls" aria-labelledby="pitfalls-title">
             <h2 id="pitfalls-title">What goes wrong here</h2>
@@ -169,43 +168,35 @@
           </section>
         {/if}
 
-        <section aria-labelledby="tables-title">
-          <h2 id="tables-title">Tables in this stage</h2>
-          {#if stage.tables.length}
-            <ul class="table-chips">
-              {#each stage.tables as tableName}
-                <li><a href={tableHref(tableName)} class="table-chip">{tableName}</a></li>
-              {/each}
-            </ul>
-          {:else}
-            <p class="mini">None documented yet.</p>
-          {/if}
-        </section>
-      </div>
-
-      <div class="side">
         {#if stage.impact && (stage.impact.creates?.length || stage.impact.doesNot?.length)}
           <section aria-labelledby="impact-title">
             <h2 id="impact-title">What it writes</h2>
+            <div class="pairs">
             {#if stage.impact.creates?.length}
+              <div>
               <h3>Creates rows in</h3>
               <ul class="tables">
                 {#each stage.impact.creates as tableName}
                   <li class="yes"><a href={tableHref(tableName)} class="mono">{tableName}</a></li>
                 {/each}
               </ul>
+              </div>
             {/if}
             {#if stage.impact.doesNot?.length}
+              <div>
               <h3>Does not create</h3>
               <ul class="tables">
                 {#each stage.impact.doesNot as tableName}
                   <li class="no"><a href={tableHref(tableName)} class="mono">{tableName}</a></li>
                 {/each}
               </ul>
+              </div>
             {/if}
+            </div>
           </section>
         {/if}
 
+        <div class="pairs">
         {#if stage.prerequisites.length}
           <section aria-labelledby="before-title">
             <h2 id="before-title">Needed first</h2>
@@ -234,19 +225,37 @@
             </ul>
           </section>
         {/if}
+        </div>
+      </div>
+
+      <div class="picture">
+        {#if graphHub}
+          <section aria-labelledby="diagram-title">
+            <h2 id="diagram-title">How the tables connect</h2>
+            <RelationGraph tableName={graphHub} relations={allStageEdges} />
+          </section>
+        {/if}
+        <section aria-labelledby="tables-title">
+          <h2 id="tables-title">Tables in this stage</h2>
+          {#if stage.tables.length}
+            <ul class="table-chips">
+              {#each stage.tables as tableName}
+                <li><a href={tableHref(tableName)} class="table-chip">{tableName}</a></li>
+              {/each}
+            </ul>
+          {:else}
+            <p class="mini">None documented yet.</p>
+          {/if}
+        </section>
       </div>
     </div>
 
     {#if stageRelations.length || newSchemaEdges.length}
       <section class="section" aria-labelledby="relations-title">
-        <h2 id="relations-title">How they connect</h2>
+        <h2 id="relations-title">The joins, field by field</h2>
         <p class="mini">
           {stageRelations.length} documented {stageRelations.length === 1 ? 'relation' : 'relations'}{#if moreJoins.length}, {moreJoins.length} more from the public foreign key data{/if}.
         </p>
-        {#if graphHub}
-          <RelationGraph tableName={graphHub} relations={allStageEdges} />
-        {/if}
-
         {#if stageRelations.length}
           <ul class="relations">
             {#each stageRelations as rel}
@@ -298,7 +307,7 @@
   small {
     display: block;
     color: var(--clr-text-muted);
-    font-size: 14px;
+    font-size: 13px;
     font-weight: 400;
   }
   .sr {
@@ -312,21 +321,23 @@
   /* ── The line ── */
   .stop {
     flex: none;
-    width: 22px;
-    height: 22px;
-    border: 5px solid var(--line);
+    width: 18px;
+    height: 18px;
+    border: 4px solid var(--line);
     border-radius: 50%;
     background: var(--clr-bg);
   }
   .stop.optional {
-    width: 14px;
-    height: 14px;
-    margin: 4px;
+    width: 12px;
+    height: 12px;
+    margin: 3px;
     border-width: 3px;
+    border-color: var(--line-dim);
+    box-shadow: 0 0 0 4px var(--clr-bg);
   }
   .process {
     display: block;
-    margin-bottom: 22px;
+    margin-bottom: 14px;
   }
   .process select {
     font-weight: 700;
@@ -340,23 +351,25 @@
   .line li:not(:last-child)::before {
     content: '';
     position: absolute;
-    top: 20px;
-    bottom: -20px;
-    left: 8px;
-    width: 6px;
+    top: 14px;
+    bottom: -14px;
+    left: 7px;
+    width: 4px;
     background: var(--line);
   }
   .line a {
     position: relative;
     display: flex;
-    gap: 14px;
-    padding: 9px 8px 9px 0;
+    gap: 11px;
+    padding: 6px 6px 6px 0;
     color: var(--clr-text);
-    line-height: 1.35;
+    font-size: 14px;
+    line-height: 1.3;
     text-decoration: none;
   }
-  .line .optional a {
-    color: var(--clr-text-muted);
+  .line .optional a,
+  .line .optional small {
+    color: var(--clr-text-faint);
   }
   .line a:hover span {
     text-decoration: underline;
@@ -373,54 +386,53 @@
   }
   .role {
     display: block;
-    margin-top: 22px;
+    margin-top: 16px;
   }
 
   /* ── Head ── */
-  .where {
+  header {
     display: flex;
     flex-wrap: wrap;
-    gap: 4px 16px;
-    margin-bottom: 10px;
+    align-items: baseline;
+    gap: 2px 16px;
   }
-  .where .line-name {
-    color: var(--mod-clr);
-  }
-  .position,
-  .roles {
+  .facts {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 2px 16px;
     color: var(--clr-text-muted);
+    font-size: 14px;
   }
   header .lede {
-    margin-top: 12px;
-  }
-  .roles {
-    margin-top: 10px;
+    width: 100%;
   }
 
   .sign {
-    margin-top: 28px;
-    padding: 18px 24px 20px;
-    border-left: 8px solid var(--line);
+    display: flex;
+    gap: 4px 20px;
+    align-items: baseline;
+    margin-top: 12px;
+    padding: 8px 16px;
+    border-left: 6px solid var(--line);
     border-radius: 4px;
     background: var(--sign-bg);
     color: var(--sign-text);
   }
   .sign h2 {
-    margin-bottom: 8px;
+    flex: none;
     color: var(--sign-muted);
-    font-size: 15px;
+    font-size: 13px;
     font-weight: 600;
     letter-spacing: 0;
   }
   .sign ul {
     display: grid;
-    gap: 6px;
+    gap: 2px;
     list-style: none;
   }
   .sign li {
     display: flex;
     flex-wrap: wrap;
-    font-size: 18px;
     line-height: 1.4;
   }
   .part {
@@ -431,31 +443,45 @@
     font-weight: 700;
   }
   .sep {
-    margin: 0 9px;
+    margin: 0 7px;
     color: var(--sign-muted);
   }
 
-  /* ── Answers ── */
-  .answers {
+  /* ── The answers and the picture, side by side ── */
+  .overview {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) 290px;
-    gap: 28px 44px;
+    grid-template-columns: minmax(0, 3fr) minmax(0, 5fr);
+    gap: 20px 24px;
     align-items: start;
-    margin-top: 28px;
+    margin-top: 16px;
+  }
+  .overview h2 {
+    font-size: 15px;
+  }
+  .info,
+  .picture {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 16px;
+  }
+  .picture h2 {
+    margin-bottom: 6px;
   }
   .pitfalls {
-    padding: 22px 24px 12px;
+    padding: 12px 14px 6px;
     border: 1px solid var(--clr-warning-border);
     border-radius: 8px;
     background: var(--clr-warning-bg);
   }
   .pitfalls ul {
-    margin-top: 6px;
+    margin-top: 2px;
     list-style: none;
   }
   .pitfalls li {
     position: relative;
-    padding: 12px 0 12px 26px;
+    padding: 6px 0 6px 18px;
+    font-size: 14px;
+    line-height: 1.42;
     overflow-wrap: anywhere;
   }
   .pitfalls li + li {
@@ -464,55 +490,47 @@
   .pitfalls li::before {
     content: '';
     position: absolute;
-    top: 19px;
-    left: 2px;
-    width: 10px;
-    height: 10px;
+    top: 13px;
+    left: 1px;
+    width: 7px;
+    height: 7px;
     background: var(--clr-warning);
     rotate: 45deg;
   }
   /* the one a search result points to */
   .pitfalls li:target {
-    margin: 0 -14px;
-    padding-left: 40px;
-    padding-right: 14px;
+    margin: 0 -8px;
+    padding-left: 26px;
+    padding-right: 8px;
     border-radius: var(--r);
     background: var(--clr-bg);
     box-shadow: 0 0 0 2px var(--clr-warning);
   }
   .pitfalls li:target::before {
-    left: 16px;
+    left: 9px;
   }
-  .first {
+  .pairs {
     display: grid;
-    gap: 32px;
-    min-width: 0;
+    grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+    gap: 14px 20px;
+    align-items: start;
   }
-  .first .table-chips {
-    margin-top: 12px;
-  }
-  .side {
-    display: grid;
-    gap: 26px;
-  }
-  .side h2 {
-    font-size: 18px;
-  }
-  .side h3 {
-    margin: 10px 0 4px;
+  .pairs h3 {
+    margin: 2px 0;
     color: var(--clr-text-muted);
-    font-size: 15px;
+    font-size: 13px;
   }
   .tables {
     list-style: none;
   }
   .tables li {
     position: relative;
-    padding: 3px 0 3px 24px;
+    padding: 1px 0 1px 16px;
+    overflow-wrap: anywhere;
   }
   .tables li::before {
     position: absolute;
-    left: 2px;
+    left: 1px;
     font-weight: 700;
   }
   .yes::before {
@@ -524,7 +542,7 @@
     color: var(--clr-text-faint);
   }
   .tables a {
-    font-size: 15px;
+    font-size: 13px;
     text-decoration: none;
   }
   .tables a:hover {
@@ -535,30 +553,34 @@
   }
   .plain {
     display: grid;
-    gap: 6px;
-    margin-top: 6px;
-    padding-left: 18px;
+    gap: 2px;
+    margin-top: 2px;
+    padding-left: 16px;
     color: var(--clr-text-muted);
+    font-size: 14px;
+    line-height: 1.42;
   }
 
   /* ── Relations ── */
   .relations {
-    margin-top: 20px;
+    margin-top: 8px;
     list-style: none;
   }
   .relations li {
     display: grid;
     grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
-    gap: 4px 28px;
-    padding: 14px 0;
+    gap: 2px 24px;
+    padding: 8px 0;
     border-top: 1px solid var(--clr-border-subtle);
   }
   .relations li > div {
     color: var(--clr-text-muted);
+    font-size: 14px;
   }
   .pair {
     font-family: var(--mono);
-    font-size: 15px;
+    font-size: 13px;
+    line-height: 1.6;
     overflow-wrap: anywhere;
   }
   .pair a {
@@ -570,15 +592,16 @@
   .relations code {
     display: block;
     color: var(--clr-text);
+    font-size: 13px;
+    line-height: 1.6;
     overflow-wrap: anywhere;
   }
   .condition {
     color: var(--clr-warning);
   }
   summary {
-    min-height: 44px;
-    margin-top: 16px;
-    line-height: 44px;
+    margin-top: 8px;
+    padding: 7px 0;
     font-weight: 600;
     cursor: pointer;
   }
@@ -586,15 +609,14 @@
   .steps {
     display: grid;
     grid-template-columns: 1fr 1fr;
-    gap: 16px;
-    margin-top: 60px;
+    gap: 12px;
+    margin-top: 32px;
   }
   .steps a {
-    padding: 16px 20px;
+    padding: 9px 14px;
     border: 1px solid var(--clr-border);
     border-radius: 8px;
     color: var(--clr-text);
-    font-size: 18px;
     font-weight: 700;
     text-decoration: none;
   }
@@ -607,21 +629,18 @@
     text-align: right;
   }
 
-  @media (max-width: 1180px) {
-    .answers {
+  @media (max-width: 1240px) {
+    .overview {
       grid-template-columns: minmax(0, 1fr);
-    }
-    .side {
-      grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
     }
   }
   @media (max-width: 960px) {
-    /* the rail above already names the process and the step */
-    .where {
+    /* the rail above already names the step */
+    .position {
       display: none;
     }
     .process {
-      margin-bottom: 12px;
+      margin-bottom: 10px;
     }
     .process .field-label {
       display: none;
@@ -631,7 +650,7 @@
       align-items: center;
       gap: 14px;
       width: 100%;
-      padding: 10px 14px;
+      padding: 8px 14px;
       border: 1px solid var(--clr-border);
       border-radius: var(--r);
       background: none;
@@ -644,48 +663,43 @@
     }
     .line {
       display: none;
-      padding: 14px 14px 6px;
+      padding: 12px 14px 4px;
     }
     .line.open {
       display: block;
     }
     .line a {
-      padding-block: 11px;
+      padding-block: 12px;
+      font-size: 16px;
     }
     .line li:not(:last-child)::before {
-      top: 22px;
-      bottom: -22px;
+      top: 20px;
+      bottom: -20px;
     }
   }
   @media (max-width: 720px) {
     .sign {
-      margin-top: 22px;
-      padding: 14px 16px 16px;
+      display: block;
+      padding: 10px 14px 12px;
     }
-    .sign li {
-      font-size: 17px;
+    .pitfalls li,
+    .plain {
+      font-size: 15px;
     }
-    .sep {
-      margin: 0 6px;
-    }
-    .pitfalls {
-      padding: 18px 16px 8px;
-    }
-    .side {
-      grid-template-columns: minmax(0, 1fr);
+    .pitfalls li::before {
+      top: 14px;
     }
     .tables li {
-      padding-block: 8px;
+      padding-block: 9px;
+    }
+    .tables a {
+      font-size: 14px;
     }
     .relations li {
       grid-template-columns: minmax(0, 1fr);
     }
-    .steps {
-      gap: 10px;
-    }
-    .steps a {
-      padding: 12px 14px;
-      font-size: 16px;
+    summary {
+      padding: 10px 0;
     }
   }
 </style>

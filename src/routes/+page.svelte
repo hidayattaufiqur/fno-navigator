@@ -11,8 +11,10 @@
 </svelte:head>
 
 <header>
-  <h1>Find your way in D365 Finance &amp; Operations</h1>
-  <p class="lede">See where a process step lives, what it posts, what goes wrong, and which tables are behind it.</p>
+  <div>
+    <h1>Find your way in D365 Finance &amp; Operations</h1>
+    <p class="lede">See where a process step lives, what it posts, what goes wrong, and which tables are behind it.</p>
+  </div>
   <SiteSearch id="home-search" floating />
 </header>
 
@@ -28,9 +30,8 @@
   {#each flows as flow}
     <article data-module={flow.module}>
       <div class="name">
-        <h3><a href="/flow/{flow.id}/{flow.stages[0].id}">{flow.title}</a></h3>
-        <p class="module">{flow.module}</p>
-        <p class="mini">{flow.summary}</p>
+        <h3><a href="/flow/{flow.id}/{flow.stages[0].id}">{flow.title}</a> <span class="module">{flow.module}</span></h3>
+        <p class="mini" title={flow.summary}>{flow.summary}</p>
       </div>
       <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
       <ol aria-label="Stages of {flow.title}">
@@ -60,16 +61,14 @@
 
 <style>
   header {
-    max-width: 800px;
-    padding: 28px 0 48px;
-  }
-  h1 {
-    font-size: clamp(32px, 4.6vw, 52px);
-    line-height: 1.06;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 16px 48px;
+    align-items: start;
+    margin-bottom: 26px;
   }
   .lede {
-    margin: 16px 0 28px;
-    font-size: 19px;
+    margin-top: 6px;
   }
 
   .map-head {
@@ -77,32 +76,36 @@
     flex-wrap: wrap;
     align-items: baseline;
     justify-content: space-between;
-    gap: 8px 24px;
-    padding-bottom: 14px;
+    gap: 6px 24px;
+    padding-bottom: 8px;
     border-bottom: 1px solid var(--clr-border-subtle);
   }
   .key {
     display: flex;
-    gap: 20px;
+    gap: 18px;
     color: var(--clr-text-muted);
-    font-size: 14px;
+    font-size: 13px;
   }
   .key span {
     display: inline-flex;
     align-items: center;
-    gap: 8px;
+    gap: 7px;
   }
   .key .stop {
     --line: var(--clr-text-muted);
+    --line-dim: color-mix(in srgb, var(--clr-text-muted) 38%, var(--clr-bg));
     position: static;
   }
 
   article {
-    padding: 24px 0 22px;
+    display: grid;
+    grid-template-columns: 290px minmax(0, 1fr);
+    gap: 28px;
+    padding: 12px 0 10px;
     border-bottom: 1px solid var(--clr-border-subtle);
   }
   h3 {
-    font-size: 19px;
+    font-size: 16px;
     font-weight: 700;
   }
   h3 a {
@@ -112,17 +115,20 @@
   h3 a:hover {
     text-decoration: underline;
   }
-  .name {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: baseline;
-    gap: 2px 14px;
-    margin-bottom: 18px;
-  }
   .module {
+    margin-left: 6px;
     color: var(--mod-clr);
-    font-size: 15px;
+    font-size: 13px;
     font-weight: 600;
+  }
+  .name .mini {
+    display: -webkit-box;
+    margin-top: 2px;
+    overflow: hidden;
+    line-height: 1.35;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
   }
 
   ol {
@@ -138,45 +144,48 @@
   li:not(:last-child)::before {
     content: '';
     position: absolute;
-    top: 8px;
-    left: 8px;
-    right: -8px;
-    height: 6px;
+    top: 7px;
+    left: 9px;
+    right: -9px;
+    height: 4px;
     background: var(--line);
   }
   li a {
     position: relative;
     display: block;
     height: 100%;
-    padding: 32px 14px 4px 0;
+    padding: 23px 12px 2px 0;
     color: var(--clr-text);
-    font-size: 15px;
+    font-size: 14px;
     font-weight: 600;
-    line-height: 1.28;
+    line-height: 1.25;
     text-decoration: none;
     overflow-wrap: break-word;
   }
   li.optional a {
-    color: var(--clr-text-muted);
+    color: var(--clr-text-faint);
     font-weight: 400;
   }
   .stop {
     position: absolute;
     top: 0;
     left: 0;
-    width: 22px;
-    height: 22px;
-    border: 5px solid var(--line);
+    width: 18px;
+    height: 18px;
+    border: 4px solid var(--line);
     border-radius: 50%;
     background: var(--clr-bg);
     transition: background 0.12s;
   }
+  /* smaller, faded, and the line stops short of it: visible without reading */
   .stop.optional {
-    top: 4px;
-    left: 4px;
-    width: 14px;
-    height: 14px;
+    top: 3px;
+    left: 3px;
+    width: 12px;
+    height: 12px;
     border-width: 3px;
+    border-color: var(--line-dim);
+    box-shadow: 0 0 0 4px var(--clr-bg);
   }
   li a:hover,
   li a:focus-visible {
@@ -198,11 +207,11 @@
   .tools {
     display: grid;
     grid-template-columns: 1fr 1fr;
-    gap: 16px;
-    margin-top: 48px;
+    gap: 12px;
+    margin-top: 24px;
   }
   .tools a {
-    padding: 22px 24px;
+    padding: 12px 16px;
     border-radius: 8px;
     background: var(--clr-surface);
     color: var(--clr-text);
@@ -213,19 +222,26 @@
   }
   .tools strong {
     display: block;
-    margin-bottom: 4px;
-    font-size: 19px;
   }
   .tools span {
     color: var(--clr-text-muted);
+    font-size: 14px;
   }
 
+  @media (max-width: 1280px) {
+    article {
+      grid-template-columns: minmax(0, 1fr);
+      gap: 8px;
+    }
+  }
   @media (max-width: 960px) {
-    header {
-      padding: 12px 0 36px;
+    header,
+    .tools {
+      grid-template-columns: minmax(0, 1fr);
     }
     article {
-      padding: 20px 0 14px;
+      gap: 12px;
+      padding: 16px 0 12px;
     }
     /* swipe along the line; the cut-off stop shows there is more */
     ol {
@@ -235,10 +251,10 @@
       scrollbar-width: none;
     }
     li {
-      flex: 0 0 128px;
+      flex: 0 0 122px;
     }
-    .tools {
-      grid-template-columns: 1fr;
+    li a {
+      min-height: 60px;
     }
   }
 </style>

@@ -140,9 +140,9 @@
   }
   .box svg {
     position: absolute;
-    left: 18px;
+    left: 14px;
     top: 50%;
-    width: 22px;
+    width: 19px;
     translate: 0 -50%;
     fill: none;
     stroke: var(--clr-text-muted);
@@ -152,12 +152,12 @@
   }
   input {
     width: 100%;
-    height: 60px;
-    padding: 0 52px 0 54px;
+    height: 46px;
+    padding: 0 48px 0 44px;
     border: 2px solid var(--clr-text);
     border-radius: 8px;
     background: var(--clr-bg);
-    font-size: 19px;
+    font-size: 16px;
   }
   input::placeholder {
     color: var(--clr-text-faint);
@@ -169,10 +169,10 @@
   }
   .clear {
     position: absolute;
-    right: 8px;
+    right: 2px;
     top: 50%;
     width: 44px;
-    height: 44px;
+    height: 42px;
     translate: 0 -50%;
     border: 0;
     background: none;
@@ -183,13 +183,13 @@
     flex-wrap: wrap;
     align-items: center;
     gap: 6px 8px;
-    margin-top: 14px;
+    margin-top: 8px;
     color: var(--clr-text-muted);
-    font-size: 15px;
+    font-size: 14px;
   }
   .examples button {
-    min-height: 34px;
-    padding: 0 11px;
+    min-height: 28px;
+    padding: 0 9px;
     border: 1px solid var(--clr-border);
     border-radius: var(--r);
     background: none;
@@ -218,15 +218,15 @@
     box-shadow: var(--shadow);
   }
   .group {
-    padding: 12px 12px 4px;
+    padding: 10px 12px 3px;
     color: var(--clr-text-muted);
-    font-size: 14px;
+    font-size: 13px;
     font-weight: 600;
   }
   .hit {
     display: flex;
     gap: 12px;
-    padding: 9px 12px;
+    padding: 6px 12px;
     border-radius: var(--r);
     color: var(--clr-text);
     text-decoration: none;
@@ -235,7 +235,7 @@
     background: var(--clr-accent-tint);
   }
   .hit .line-dot {
-    margin-top: 6px;
+    margin-top: 5px;
   }
   .hit .line-dot.table {
     border-radius: 3px;
@@ -249,7 +249,7 @@
     display: block;
     overflow: hidden;
     color: var(--clr-text-muted);
-    font-size: 14px;
+    font-size: 13px;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
@@ -274,8 +274,7 @@
   }
   @media (max-width: 720px) {
     input {
-      height: 54px;
-      font-size: 17px;
+      height: 52px;
     }
     .examples button {
       min-height: 44px;

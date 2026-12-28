@@ -4,15 +4,16 @@
   import { tableDefs, flows } from '$lib/data/flows'
   import { canonicalModule, missingTableIssueUrl } from '$lib/utils'
   import { tableHref } from '$lib/tablePages'
-  import { findState } from '$lib/stores/findState'
+  import { DEFAULT_HOPS, findState } from '$lib/stores/findState'
   import { fkLoadState, fkLoadError, loadFkMap, getAllFkTableNames } from '$lib/stores/fkMap'
   import { specificityLoadState, specificityLoadError, loadSpecificity } from '$lib/stores/specificity'
   import { findPaths as findPathsLegacy } from '$lib/pathfinder'
   import { loadGraph, findPaths as findPathsTiered, setFlowCohorts, setFlowStages, graphLoadState } from '$lib/pathEngine'
   import { TOOLTIP_COPY, LEGEND_GROUPS } from '$lib/findLegendCopy'
-  import { goto } from '$app/navigation'
+  import { afterNavigate, goto } from '$app/navigation'
   // ── M2 graph pane (TDD §4.1) ─────────────────────────────────────────────
   import ForceGraph3D from '$lib/components/ForceGraph3D.svelte'
+  import CodeName from '$lib/components/CodeName.svelte'
   import ScrollTop from '$lib/components/ScrollTop.svelte'
   import { selectSlice, mergeStructuredEdges } from '$lib/graph/selectSlice'
   import { getForwardMap, getReverseMap } from '$lib/stores/fkMap'
@@ -32,10 +33,10 @@
 
   // ── Bind store fields to local vars for template convenience ───────────────
 
-  let sourceInput = $findState.sourceInput
-  let targetInput = $findState.targetInput
-  let sourceTable = $findState.sourceTable
-  let targetTable = $findState.targetTable
+  let sourceInput = ''
+  let targetInput = ''
+  let sourceTable = ''
+  let targetTable = ''
   let maxHops = $findState.maxHops
   let sortMode = $findState.sortMode
 
@@ -184,49 +185,37 @@
       if (copiedKey === result.key) copiedKey = ''
     }, 2000)
   }
-  // Results are NOT restored from the store.
-  //
-  // The store is module-level so it survives navigation, which is what keeps the
-  // form fields filled in on back-navigation. Restoring the RESULT SET is a
-  // different matter: those objects carry `steps[].edge` references into the
-  // loaded graph, and on a fresh mount the graph has not loaded yet. The render
-  // then hits a step with no table name, `roleOf`/`isPlumbingTable` throw, the
-  // component dies mid-render, and the browser shows the PREVIOUS route's DOM
-  // while the URL says /find — the page looks frozen on the table you came from.
-  //
-  // So: inputs persist, results do not. A back-navigation re-runs the search from
-  // the persisted inputs, which is also what a user expects.
   let pathResults = []
   let searchState = 'idle'
-  let searchError = $findState.searchError
-  let truncated = $findState.truncated
-  let shortestHops = $findState.shortestHops
-  let missing = $findState.missing
+  let searchError = ''
+  let truncated = false
+  let shortestHops = null
+  let missing = []
   // The pair the shown results belong to; the inputs may already say something else
   let searched = { from: '', to: '' }
   const FIRST_PATHS = 10
   let showAll = false
 
-  // Sync local vars back to store on any change
-  // Persist inputs only (see the note on pathResults above).
-  $: findState.set({
-    sourceInput,
-    targetInput,
-    sourceTable,
-    targetTable,
-    maxHops,
-    sortMode,
-    pathResults: [],
-    searchState,
-    searchError,
-    truncated,
-    shortestHops,
-    missing,
+  $: findState.set({ maxHops, sortMode })
+
+  // ── The address decides (?from=X&to=Y) ─────────────────────────────────────
+
+  // Runs on every visit, also when the menu link is used while this page is open:
+  // without tables in the address the page starts empty.
+  afterNavigate(() => {
+    const sp = new URLSearchParams(location.search)
+    searchRun++
+    clearTimeout(autoRerunTimer)
+    pathResults = []
+    searchState = 'idle'
+    searchError = ''
+    popTable = null
+    selectSource(sp.get('from') ?? '')
+    selectTarget(sp.get('to') ?? '')
+    if (sourceTable && targetTable) handleFind()
+    else if (!sourceTable && !targetTable) maxHops = DEFAULT_HOPS
   })
 
-  // ── Deep links (?from=X&to=Y) ──────────────────────────────────────────────
-
-  // Reads ?from=&to= on first load and kicks off a search if both are valid.
   onMount(() => {
     // Cohorts first (so the story profile has its stage adjacency), then the
     // artifact. A 404 is a normal state for a public clone, not an error.
@@ -237,25 +226,6 @@
     engineReady = Promise.all([loadCanonical(), loadGraph()]).then(() => {
       graphStatus = graphLoadState.status
     })
-    const from = $page.url.searchParams.get('from')
-    const to = $page.url.searchParams.get('to')
-    if (from && to) {
-      sourceTable = from
-      sourceInput = from
-      targetTable = to
-      targetInput = to
-      handleFind()
-    } else if (from) {
-      sourceTable = from
-      sourceInput = from
-    } else if (to) {
-      targetTable = to
-      targetInput = to
-    } else if (sourceTable && targetTable) {
-      // Back-navigation: the store kept the inputs but not the results, so
-      // re-run rather than showing an empty page with filled fields.
-      handleFind()
-    }
     // M2: graph flag + URL hydration (Q12/Q15). ?graph=1 wins over localStorage
     // and persists opt-in; absent param defers to stored preference.
     const sp = new URLSearchParams(location.search)
@@ -537,14 +507,13 @@
   }
 
   /**
-   * The join between two neighbouring tables, read in the order they stand on the page.
+   * The two sides of a join, in the order the tables stand on the page.
    * @param {string} via `Child.field → Parent.field` @param {string} previous
    */
-  function joinLabel(via, previous) {
-    const [left, right] = via.split(' → ').map((side) => side.split('.'))
-    if (!right || left.length !== 2 || right.length !== 2) return via
-    const [a, b] = left[0] === previous ? [left[1], right[1]] : [right[1], left[1]]
-    return a === b ? a : `${a} = ${b}`
+  function joinSides(via, previous) {
+    const sides = via.split(' → ').map((side) => side.split('.'))
+    if (sides.length !== 2 || sides.some((side) => side.length !== 2)) return null
+    return sides[0][0] === previous ? sides : sides.reverse()
   }
 
   /** The reason behind a pinned chain, without the marks for its reviewers. */
@@ -621,6 +590,7 @@
   // programmatic set (e.g. restoring from the URL store) does not recurse.
   let autoRerunArmed = false
   let autoRerunTimer = null
+  let searchRun = 0 // only the newest search may write its result
   let left = false // a search still running when the page closes must not touch the next page's address
 
   /**
@@ -651,15 +621,14 @@
   }
 
   async function handleFind() {
+    const run = ++searchRun
     searchError = ''
-    pathResults = []
-    truncated = false
-    shortestHops = null
-    missing = []
+    // a list that is already there stays until the new one is ready, so nothing blinks
+    if (pathResults.length === 0) searchState = 'running'
 
     if ($fkLoadState !== 'ready') {
-      searchState = 'running'
       await loadFkMap()
+      if (run !== searchRun) return
       if ($fkLoadState === 'error') {
         searchState = 'idle'
         searchError = `Failed to load FK data: ${$fkLoadError}`
@@ -681,6 +650,7 @@
 
     if (!sourceTable || !targetTable) {
       searchState = 'idle'
+      pathResults = []
       const unknown = (sourceTable ? targetInput : sourceInput).trim()
       searchError = unknown
         ? `There is no table called “${unknown}” in this data. Start typing and pick one from the list.`
@@ -701,10 +671,9 @@
       }
     }
 
-    searchState = 'running'
     await engineReady
     await new Promise((resolve) => setTimeout(resolve, 0))
-    if (left) return
+    if (left || run !== searchRun) return
     // Which engine answers. The tiered engine needs the generated graph; a public
     // clone has only the MIT seed map, so it falls back to the legacy scorer.
     // Never silent: graphAvailable drives a visible provenance notice.
@@ -731,8 +700,8 @@
       wasTruncated = r.truncated
       missingTables = r.missing
     }
+    if (searched.from !== sourceTable || searched.to !== targetTable) showAll = false
     searched = { from: sourceTable, to: targetTable }
-    showAll = false
     pathResults = results
     shortestHops = shortest
     truncated = wasTruncated
@@ -1003,18 +972,33 @@
 {/snippet}
 
 {#snippet chain(steps)}
-  <div class="path-chain">
+  <p class="path-chain">
     {#each steps as step, i}
       <span class="leg">
-        {#if i > 0}
-          <span class="hop" title={step.via || undefined}>
-            {#if step.via}<span class="path-fk-field"><span class="sr">joined on </span>{joinLabel(step.via, steps[i - 1].table)}</span>{/if}
-          </span>
-        {/if}
-        <a href={tableHref(step.table)} class="path-table-link mono" class:end={i === 0 || i === steps.length - 1}>{step.table}</a>
+        {#if i > 0}<span class="arrow" aria-hidden="true">→</span><span class="sr"> to </span>{/if}
+        <a href={tableHref(step.table)} class="path-table-link mono" class:end={i === 0 || i === steps.length - 1}
+          ><i class="line-dot" data-module={canonicalModule(tableDefs[step.table]?.module)}></i><span><CodeName name={step.table} /></span></a>
       </span>
     {/each}
-  </div>
+  </p>
+  {#if steps.some((step) => step.via)}
+    <ul class="joins mono" aria-label="Joins">
+      {#each steps as step, i}
+        {#if i > 0 && step.via}
+          {@const sides = joinSides(step.via, steps[i - 1].table)}
+          <li>
+            {#if sides}
+              <span>{sides[0][0]}.<b>{sides[0][1]}</b></span>
+              <span>=</span>
+              <span>{sides[1][0]}.<b>{sides[1][1]}</b></span>
+            {:else}
+              {step.via}
+            {/if}
+          </li>
+        {/if}
+      {/each}
+    </ul>
+  {/if}
 {/snippet}
 
 <header>
@@ -1029,7 +1013,7 @@
       id="source-input"
       class="input mono"
       type="text"
-      placeholder="SalesLine"
+      placeholder="Start typing a name"
       role="combobox"
       aria-expanded={sourceSuggestions.length > 0}
       aria-controls="source-suggestions"
@@ -1054,7 +1038,7 @@
       id="target-input"
       class="input mono"
       type="text"
-      placeholder="CustTable"
+      placeholder="Start typing a name"
       role="combobox"
       aria-expanded={targetSuggestions.length > 0}
       aria-controls="target-suggestions"
@@ -1069,24 +1053,19 @@
     {@render suggestionList('target', targetSuggestions, selectTarget)}
   </div>
 
-  <button type="button" class="btn btn-primary find-btn" on:click={handleFind} disabled={searchState === 'running'}>
-    {searchState === 'running' ? 'Searching…' : 'Find paths'}
-  </button>
-
   <div class="finder-controls">
     <div class="control">
-      <span id="hops-label">At most</span>
+      <span class="field-label" id="hops-label">Joins, at most</span>
       <div class="seg" role="group" aria-labelledby="hops-label">
         {#each [2, 3, 4, 5] as hops}
           <button type="button" class="hops-btn" aria-pressed={maxHops === hops} on:click={() => setHops(hops)}>{hops}</button>
         {/each}
       </div>
-      <span>joins</span>
     </div>
 
     {#if graphAvailable}
       <div class="control">
-        <span id="rank-label">Rank by</span>
+        <span class="field-label" id="rank-label">Rank by</span>
         <div class="seg" role="group" aria-labelledby="rank-label">
           <button type="button" class="sort-btn" aria-pressed={rankBy === 'canonical'}
             title={TOOLTIP_COPY['rank-story']}
@@ -1095,11 +1074,10 @@
             title={TOOLTIP_COPY['rank-evidence']}
             on:click={() => setFilter('rank', 'evidence')}>Evidence</button>
         </div>
-        <span class="mini">{TOOLTIP_COPY[rankBy === 'canonical' ? 'rank-story' : 'rank-evidence']}</span>
       </div>
     {:else}
       <div class="control">
-        <span id="sort-label">Sort by</span>
+        <span class="field-label" id="sort-label">Sort by</span>
         <div class="seg" role="group" aria-labelledby="sort-label">
           <button type="button" class="sort-btn" aria-pressed={sortMode === 'shortest'} on:click={() => changeSort('shortest')}>Shortest</button>
           <button type="button" class="sort-btn" aria-pressed={sortMode === 'unique'} on:click={() => changeSort('unique')}>Most unique</button>
@@ -1107,6 +1085,10 @@
       </div>
     {/if}
   </div>
+
+  <button type="button" class="btn btn-primary find-btn" on:click={handleFind} disabled={searchState === 'running'}>
+    {searchState === 'running' ? 'Searching…' : 'Find paths'}
+  </button>
 </section>
 
 {#if searchError}
@@ -1168,8 +1150,11 @@
         </h2>
         <p class="mini">
           {#if shortestHops !== null}<span title={TOOLTIP_COPY['shortest-hops']}>Shortest: {shortestHops} hop{shortestHops !== 1 ? 's' : ''}</span>.{/if}
-          {#if graphAvailable}Joins at {tierFilter} or better, {rankBy === 'canonical' ? 'documented flows favoured' : 'metadata evidence only'}.{:else if sortMode === 'shortest'}Fewest hops first.{:else}Ranked by class and score.{/if}
+          {#if graphAvailable}Joins at {tierFilter} or better. {TOOLTIP_COPY[rankBy === 'canonical' ? 'rank-story' : 'rank-evidence']}{:else if sortMode === 'shortest'}Fewest hops first.{:else}Ranked by class and score.{/if}
         </p>
+        {#if slice && !graphOn}
+          <button type="button" class="btn show-graph-btn" on:click={enableGraph}>Show in 3D</button>
+        {/if}
       </div>
     {/if}
 
@@ -1335,10 +1320,6 @@
         <p class="finder-note">Showing {pathResults.length} of many possible paths. Use fewer joins for a shorter list.</p>
       {/if}
 
-      {#if slice && !graphOn}
-        <button type="button" class="btn show-graph-btn" on:click={enableGraph}>Show these paths in 3D</button>
-      {/if}
-
       <details class="legend">
         <summary class="legend-summary">What do badges mean?</summary>
         <div class="legend-body">
@@ -1405,8 +1386,11 @@
 <ScrollTop />
 
 <style>
-  header .lede {
-    margin-top: 10px;
+  header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 2px 18px;
   }
   .sr {
     position: absolute;
@@ -1418,27 +1402,28 @@
 
   /* ── Form ── */
   .finder-form {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr) auto;
-    gap: 20px 12px;
-    align-items: end;
-    margin-top: 28px;
-    padding: 24px;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px 10px;
+    align-items: flex-end;
+    margin-top: 14px;
+    padding: 12px 16px 14px;
     border-radius: 8px;
     background: var(--clr-surface);
   }
   .autocomplete-wrap {
     position: relative;
+    flex: 1 1 260px;
   }
-  .finder-form .input {
-    min-height: 48px;
-    font-size: 17px;
+  .finder-form .btn,
+  .finder-form .seg button {
+    min-height: 36px;
   }
-  .finder-form > .btn {
-    min-height: 48px;
+  .finder-form .seg button {
+    min-height: 34px;
   }
   .swap-btn {
-    width: 48px;
+    width: 38px;
     padding: 0;
   }
   .swap-btn svg {
@@ -1447,8 +1432,7 @@
     stroke-width: 1.8;
   }
   .find-btn {
-    min-width: 132px;
-    font-size: 16px;
+    min-width: 104px;
   }
   .suggestions {
     position: absolute;
@@ -1475,8 +1459,8 @@
     justify-content: space-between;
     gap: 0 14px;
     width: 100%;
-    min-height: 42px;
-    padding: 6px 10px;
+    min-height: 34px;
+    padding: 4px 10px;
     border: 0;
     border-radius: var(--r);
     background: none;
@@ -1484,7 +1468,7 @@
   }
   .suggestions .line-name {
     color: var(--clr-text-muted);
-    font-size: 14px;
+    font-size: 13px;
     font-weight: 400;
   }
   .suggestions li[aria-selected='true'] button,
@@ -1492,17 +1476,10 @@
     background: var(--clr-accent-tint);
   }
   .finder-controls {
-    grid-column: 1 / -1;
     display: flex;
     flex-wrap: wrap;
-    gap: 14px 36px;
-  }
-  .control {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 8px 11px;
-    color: var(--clr-text-muted);
+    gap: 12px 14px;
+    margin: 0 6px;
   }
   .control .seg {
     background: var(--clr-bg);
@@ -1510,7 +1487,7 @@
 
   /* ── Before and between searches ── */
   .examples {
-    margin-top: 36px;
+    margin-top: 22px;
   }
   .examples ul {
     display: grid;
@@ -1524,13 +1501,13 @@
     align-items: center;
     gap: 14px;
     width: 100%;
-    min-height: 54px;
+    min-height: 40px;
     padding: 0;
     border: 0;
     border-bottom: 1px solid var(--clr-border-subtle);
     background: none;
     color: var(--clr-blue);
-    font-size: 16px;
+    font-size: 14px;
   }
   .examples button:hover {
     color: var(--clr-blue-strong);
@@ -1542,8 +1519,8 @@
     background: var(--clr-border);
   }
   .finder-error {
-    margin-top: 18px;
-    padding: 14px 18px;
+    margin-top: 12px;
+    padding: 10px 16px;
     border-radius: 8px;
     background: var(--clr-danger-bg);
     color: var(--clr-danger);
@@ -1553,7 +1530,7 @@
     display: flex;
     align-items: center;
     gap: 14px;
-    margin-top: 36px;
+    margin-top: 22px;
   }
   .spinner {
     flex: none;
@@ -1572,98 +1549,91 @@
   .finder-empty {
     display: grid;
     justify-items: start;
-    gap: 10px;
-    padding: 24px;
+    gap: 8px;
+    padding: 16px;
     border-radius: 8px;
     background: var(--clr-surface);
   }
 
   /* ── Results ── */
   .results {
-    margin-top: 40px;
+    margin-top: 20px;
+  }
+  .results-header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 4px 18px;
   }
   .results-header h2 {
-    font-size: 23px;
     overflow-wrap: anywhere;
   }
   .results-header h2 .mono {
     font-weight: 400;
-    font-size: 0.92em;
+    font-size: 0.94em;
   }
-  .results-header .mini {
-    margin-top: 6px;
+  .show-graph-btn {
+    margin-left: auto;
   }
   .finder-note {
     margin-top: 16px;
     color: var(--clr-text-muted);
   }
   .canonical-block {
-    margin-top: 20px;
-    padding: 18px 22px;
+    margin-top: 12px;
+    padding: 12px 16px;
     border-radius: 8px;
     background: var(--clr-surface);
   }
   .canonical-block .path-chain {
-    margin-top: 12px;
+    margin-top: 8px;
   }
 
   .path-list {
-    margin-top: 20px;
+    margin-top: 10px;
+    border-bottom: 1px solid var(--clr-border-subtle);
     list-style: none;
   }
   .path-item {
     display: grid;
-    grid-template-columns: 26px minmax(0, 1fr) auto;
-    gap: 8px 16px;
-    padding: 18px 0;
+    grid-template-columns: 22px minmax(0, 1fr) auto;
+    gap: 4px 12px;
+    padding: 11px 12px;
     border-top: 1px solid var(--clr-border-subtle);
+    border-left: 3px solid transparent;
   }
   .path-item.pinned {
-    margin: 0 -22px 12px;
-    padding: 20px 22px;
-    border: 2px solid var(--clr-green);
-    border-radius: 8px;
+    border-left-color: var(--clr-green);
+    background: color-mix(in srgb, var(--clr-green) 7%, var(--clr-bg));
   }
   .path-index {
-    padding-top: 18px;
-    color: var(--clr-text-muted);
-    font-weight: 600;
+    color: var(--clr-text-faint);
+    font-size: 14px;
+    line-height: 24px;
     font-variant-numeric: tabular-nums;
   }
 
-  /* tables are stops, the join is written on the line between them */
-  .path-chain {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: flex-end;
-    row-gap: 4px;
-  }
+  /* the tables on one line, and under it every join in full, one per row */
+  .path-chain,
   .leg {
-    display: inline-flex;
-    align-items: flex-end;
-    max-width: 100%;
+    display: flex;
+    align-items: center;
+    gap: 0 9px;
+    line-height: 24px;
   }
-  .hop {
-    display: grid;
-    align-content: end;
-    min-width: 44px;
-    margin: 0 10px 11px;
-    padding: 0 6px 1px;
-    border-bottom: 3px solid var(--clr-text-faint);
-  }
-  .path-fk-field {
-    color: var(--clr-text-muted);
-    font-family: var(--mono);
-    font-size: 13px;
-    line-height: 1.3;
-    text-align: center;
+  .path-chain {
+    flex-wrap: wrap;
   }
   .path-table-link {
-    min-height: 42px;
-    padding-top: 16px;
-    font-size: 16px;
-    line-height: 26px;
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    font-size: 15px;
     text-decoration: none;
+  }
+  .path-table-link .line-dot {
+    width: 11px;
+    height: 11px;
   }
   .path-table-link:hover {
     text-decoration: underline;
@@ -1671,17 +1641,40 @@
   .path-table-link.end[href] {
     color: var(--clr-text);
   }
-  .why {
-    max-width: 74ch;
-    margin-top: 10px;
+  .arrow {
+    color: var(--clr-text-faint);
+  }
+  .joins {
+    display: grid;
+    grid-template-columns: fit-content(50%) auto minmax(0, 1fr);
+    gap: 0 10px;
+    margin: 3px 0 0 18px;
     color: var(--clr-text-muted);
+    font-size: 13px;
+    line-height: 1.55;
+    list-style: none;
+  }
+  .joins li {
+    display: grid;
+    grid-column: 1 / -1;
+    grid-template-columns: subgrid;
+  }
+  .joins b {
+    color: var(--clr-text);
+    font-weight: 400;
+  }
+  .why {
+    max-width: 110ch;
+    margin: 5px 0 0 18px;
+    color: var(--clr-text-muted);
+    font-size: 14px;
   }
   .bridge-warn {
-    margin-top: 10px;
+    margin: 4px 0 0 18px;
   }
   .bridge-flag {
     color: var(--clr-warning);
-    font-size: 14px;
+    font-size: 13px;
   }
   .bridge-flag strong {
     font-weight: 400;
@@ -1690,24 +1683,25 @@
     display: flex;
     flex-wrap: wrap;
     gap: 6px;
-    margin-top: 10px;
+    margin: 6px 0 0 18px;
   }
 
+  /* fixed columns, so the badges and buttons line up from row to row */
   .path-side {
-    display: flex;
+    display: grid;
+    grid-template-columns: auto 100px 92px;
     align-items: center;
     align-self: start;
-    gap: 14px;
-    padding-top: 9px;
+    justify-items: center;
+    gap: 12px;
     color: var(--clr-text-muted);
-    font-size: 14px;
+    font-size: 13px;
+    line-height: 24px;
   }
   .path-side .btn {
-    min-width: 100px;
-  }
-  .join-tag {
-    min-width: 100px;
-    text-align: center;
+    width: 100%;
+    min-height: 28px;
+    font-size: 13px;
   }
   .canonical-pin-badge {
     border-color: var(--clr-green);
@@ -1717,13 +1711,10 @@
     width: 100%;
     margin-top: 8px;
   }
-  .show-graph-btn {
-    margin-top: 20px;
-  }
 
   /* ── Graph ── */
   .graph-wrap {
-    margin-top: 22px;
+    margin-top: 12px;
     border: 1px solid var(--clr-border);
     border-radius: 8px;
     overflow: hidden;
@@ -1735,8 +1726,8 @@
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 8px 24px;
-    padding: 10px 14px;
+    gap: 6px 20px;
+    padding: 6px 12px;
     border-bottom: 1px solid var(--clr-border-subtle);
   }
   .graph-toolbar label {
@@ -1747,7 +1738,6 @@
   }
   .graph-toolbar select {
     width: auto;
-    min-height: 40px;
   }
   .graph-toolbar input {
     width: 18px;
@@ -1795,23 +1785,22 @@
 
   /* ── Legend ── */
   .legend {
-    margin-top: 28px;
-    border-top: 1px solid var(--clr-border-subtle);
+    margin-top: 12px;
   }
   summary {
-    min-height: 52px;
-    line-height: 52px;
+    min-height: 40px;
+    line-height: 40px;
     font-weight: 600;
     cursor: pointer;
   }
   .legend-body {
     display: grid;
-    gap: 30px;
-    max-width: 78ch;
+    gap: 22px;
+    max-width: 90ch;
     padding-bottom: 20px;
   }
   .legend-section {
-    margin-top: 14px;
+    margin-top: 10px;
   }
   .legend-section p {
     margin-top: 6px;
@@ -1821,18 +1810,18 @@
     width: 100%;
     margin-top: 10px;
     border-collapse: collapse;
-    font-size: 15px;
+    font-size: 14px;
   }
   .legend-table th,
   .legend-table td {
-    padding: 8px 14px 8px 0;
+    padding: 5px 14px 5px 0;
     border-top: 1px solid var(--clr-border-subtle);
     text-align: left;
     vertical-align: top;
   }
   .graph-notice {
-    max-width: 90ch;
-    margin-top: 44px;
+    max-width: 120ch;
+    margin-top: 20px;
   }
   .find-tip {
     position: fixed;
@@ -1848,20 +1837,26 @@
 
   @media (max-width: 960px) {
     .path-item {
-      grid-template-columns: 26px minmax(0, 1fr);
+      grid-template-columns: 22px minmax(0, 1fr);
     }
     .path-side {
       grid-column: 2;
-      padding-top: 0;
+      grid-template-columns: auto auto auto;
+      justify-content: start;
     }
   }
   @media (max-width: 720px) {
     .finder-form {
-      grid-template-columns: minmax(0, 1fr) 48px;
-      gap: 14px 10px;
-      margin: 20px -16px 0;
-      padding: 18px 16px;
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 44px;
+      margin: 14px -16px 0;
       border-radius: 0;
+    }
+    .finder-form .btn,
+    .finder-form .seg button,
+    .suggestions button,
+    .path-side .btn {
+      min-height: 44px;
     }
     .from {
       grid-area: 1 / 1;
@@ -1872,59 +1867,36 @@
     .swap-btn {
       grid-area: 1 / 2 / 3 / 3;
       align-self: center;
-      margin-top: 28px;
+      width: 44px;
+      margin-top: 24px;
       rotate: 90deg;
     }
+    .finder-controls,
     .find-btn {
       grid-column: 1 / -1;
+      margin: 0;
     }
-    .finder-controls {
-      gap: 12px 24px;
-    }
-    .results {
-      margin-top: 28px;
-    }
-    .path-item.pinned {
-      margin: 0 -8px 10px;
-      padding: 14px 8px;
-    }
-    .path-index {
-      padding-top: 0;
-    }
-    /* the line runs down instead of across */
-    .path-chain {
-      flex-direction: column;
-      align-items: flex-start;
-      row-gap: 0;
-    }
-    .leg {
-      flex-direction: column;
-      align-items: flex-start;
-    }
-    .hop {
-      align-content: center;
-      min-width: 0;
-      min-height: 32px;
-      margin: 3px 0 3px 5px;
-      padding: 0 0 0 14px;
-      border-bottom: 0;
-      border-left: 3px solid var(--clr-text-faint);
-    }
-    .path-fk-field {
-      text-align: left;
-      overflow-wrap: anywhere;
-    }
-    .path-table-link {
-      min-height: 0;
-      padding: 3px 0;
-    }
-    .path-side {
-      flex-wrap: wrap;
-      gap: 8px 12px;
-      margin-top: 4px;
-    }
+    .show-graph-btn,
     .hide-graph-btn {
       margin-left: 0;
+    }
+    .path-item {
+      margin: 0 -8px;
+      padding: 12px 6px;
+    }
+    .path-table-link {
+      min-height: 32px;
+    }
+    .joins,
+    .why,
+    .bridge-warn,
+    .reason-chips {
+      margin-left: 0;
+    }
+    /* one join under the other, each free to wrap */
+    .joins li {
+      display: block;
+      padding: 3px 0;
     }
   }
 </style>

@@ -58,7 +58,7 @@
 
 <style>
   section {
-    padding: 18px 0 30px;
+    padding: 6px 0 16px;
     border-top: 1px solid var(--clr-border-subtle);
   }
   button {
@@ -66,7 +66,7 @@
     align-items: center;
     gap: 10px;
     width: 100%;
-    min-height: 44px;
+    min-height: 38px;
     padding: 0;
     border: 0;
     background: none;
@@ -90,6 +90,6 @@
     rotate: -90deg;
   }
   .section-body {
-    margin-top: 10px;
+    margin-top: 4px;
   }
 </style>

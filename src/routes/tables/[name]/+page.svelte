@@ -661,7 +661,7 @@
   small {
     display: block;
     color: var(--clr-text-muted);
-    font-size: 14px;
+    font-size: 13px;
     font-weight: 400;
   }
   .sr {
@@ -674,7 +674,7 @@
 
   .back {
     display: inline-block;
-    padding: 8px 12px 14px;
+    padding: 0 10px 10px;
     color: var(--clr-text-muted);
     text-decoration: none;
   }
@@ -690,8 +690,8 @@
     align-items: center;
     justify-content: space-between;
     gap: 10px;
-    min-height: 40px;
-    padding: 0 12px;
+    min-height: 32px;
+    padding: 0 10px;
     border: 0;
     border-radius: var(--r);
     background: none;
@@ -709,31 +709,30 @@
   }
 
   header {
-    margin-bottom: 30px;
+    margin-bottom: 16px;
   }
   header .line-name {
     color: var(--mod-clr);
   }
   h1 {
-    margin-top: 6px;
-    font-size: clamp(25px, 3.4vw, 38px);
+    margin-top: 2px;
     font-weight: 400;
     letter-spacing: -0.03em;
   }
   header .lede {
-    margin-top: 12px;
+    margin-top: 4px;
   }
   .actions {
     display: flex;
     flex-wrap: wrap;
-    gap: 10px;
-    margin-top: 22px;
+    gap: 8px;
+    margin-top: 10px;
   }
   h3 {
-    margin: 26px 0 8px;
+    margin: 16px 0 6px;
   }
   .none {
-    padding: 22px 0;
+    padding: 14px 0;
     color: var(--clr-text-muted);
   }
 
@@ -747,12 +746,12 @@
     text-align: left;
   }
   th button {
-    min-height: 40px;
+    min-height: 30px;
     padding: 0 16px 0 0;
     border: 0;
     background: none;
     color: var(--clr-text-muted);
-    font-size: 14px;
+    font-size: 13px;
     font-weight: 600;
     white-space: nowrap;
   }
@@ -763,12 +762,14 @@
     margin-left: 5px;
   }
   td {
-    padding: 11px 20px 11px 0;
+    padding: 6px 20px 6px 0;
+    font-size: 14px;
     border-top: 1px solid var(--clr-border-subtle);
     vertical-align: top;
   }
   td.mono {
-    font-size: 15px;
+    font-size: 13px;
+    line-height: 1.6;
   }
   .key {
     width: 26%;
@@ -798,8 +799,8 @@
   }
   .stages a {
     display: flex;
-    gap: 12px;
-    padding: 9px 0;
+    gap: 10px;
+    padding: 5px 0;
     color: var(--clr-text);
     line-height: 1.35;
     text-decoration: none;
@@ -820,7 +821,7 @@
     flex-wrap: wrap;
     align-items: center;
     gap: 8px 12px;
-    margin-top: 16px;
+    margin-top: 10px;
     color: var(--clr-text-muted);
   }
   .relations {
@@ -829,16 +830,18 @@
   .relations li {
     display: grid;
     grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
-    gap: 4px 28px;
-    padding: 13px 0;
+    gap: 2px 24px;
+    padding: 7px 0;
     border-top: 1px solid var(--clr-border-subtle);
   }
   .relations li > div {
     color: var(--clr-text-muted);
+    font-size: 14px;
   }
   .pair {
     font-family: var(--mono);
-    font-size: 15px;
+    font-size: 13px;
+    line-height: 1.6;
     overflow-wrap: anywhere;
   }
   .pair a {
@@ -853,17 +856,19 @@
   .relations code {
     display: block;
     color: var(--clr-text);
+    font-size: 13px;
+    line-height: 1.6;
     overflow-wrap: anywhere;
   }
   .condition {
     color: var(--clr-warning);
   }
   .from-stage {
-    font-size: 14px;
+    font-size: 13px;
   }
 
   .views {
-    margin: 14px 0;
+    margin: 10px 0;
   }
   .graph-wrap {
     border: 1px solid var(--clr-border);
@@ -874,8 +879,8 @@
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 8px 24px;
-    padding: 10px 14px;
+    gap: 6px 20px;
+    padding: 6px 12px;
     border-bottom: 1px solid var(--clr-border-subtle);
   }
   .graph-toolbar label,
@@ -883,12 +888,11 @@
     display: flex;
     align-items: center;
     gap: 9px;
-    min-height: 40px;
+    min-height: 34px;
     white-space: nowrap;
   }
   .graph-toolbar select {
     width: auto;
-    min-height: 40px;
   }
   input[type='checkbox'] {
     width: 18px;
@@ -902,7 +906,7 @@
     grid-template-columns: minmax(0, 1fr) 200px auto;
     gap: 10px 16px;
     align-items: center;
-    margin: 16px 0 8px;
+    margin: 10px 0 6px;
   }
 
   @media (max-width: 960px) {
@@ -950,7 +954,7 @@
       display: grid;
       grid-template-columns: minmax(0, 1fr) fit-content(50%);
       gap: 3px 14px;
-      padding: 13px 0;
+      padding: 11px 0;
       border-top: 1px solid var(--clr-border-subtle);
     }
     td,

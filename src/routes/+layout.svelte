@@ -143,10 +143,10 @@
     display: flex;
     align-items: center;
     gap: 14px;
-    max-width: 1320px;
+    max-width: 1480px;
     height: 100%;
     margin: 0 auto;
-    padding: 0 32px;
+    padding: 0 28px;
   }
   .brand {
     display: flex;
@@ -154,14 +154,14 @@
     gap: 10px;
     margin-right: 18px;
     color: var(--clr-text);
-    font-size: 19px;
+    font-size: 17px;
     font-weight: 700;
     letter-spacing: -0.01em;
     text-decoration: none;
     white-space: nowrap;
   }
   .brand svg {
-    width: 30px;
+    width: 27px;
     stroke: #2f86eb;
     stroke-width: 4;
   }
@@ -201,7 +201,7 @@
     display: flex;
     align-items: center;
     gap: 10px;
-    height: 40px;
+    height: 34px;
     border: 1px solid var(--clr-border);
     border-radius: var(--r);
     background: var(--clr-bg);
@@ -213,7 +213,7 @@
   }
   .theme {
     justify-content: center;
-    width: 40px;
+    width: 34px;
   }
   .open-search:hover,
   .theme:hover {
