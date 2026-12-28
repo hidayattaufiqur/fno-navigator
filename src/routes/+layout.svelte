@@ -68,9 +68,10 @@
 <header class="bar">
   <div class="bar-in">
     <a href="/" class="brand" aria-label="FnO Navigator, home">
-      <svg viewBox="0 0 32 32" aria-hidden="true">
-        <path d="M4 25h8c4 0 4-18 8-18h8" />
-        <circle cx="16" cy="16" r="5" />
+      <svg viewBox="8 6 48 52" aria-hidden="true">
+        <path class="crossing" d="M13 35H51" />
+        <path d="M29 53V21C29 14.5 32.5 11 39 11H45" />
+        <circle cx="29" cy="35" r="7.5" />
       </svg>
       FnO Navigator
     </a>
@@ -162,13 +163,14 @@
   }
   .brand svg {
     width: 27px;
+    stroke-width: 7;
+  }
+  .brand .crossing {
     stroke: #2f86eb;
-    stroke-width: 4;
   }
   .brand circle {
     fill: var(--clr-bg);
-    stroke: var(--clr-text);
-    stroke-width: 3;
+    stroke-width: 5;
   }
   .top-nav {
     display: flex;
