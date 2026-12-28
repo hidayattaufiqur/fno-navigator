@@ -690,16 +690,21 @@
       top: 14px;
     }
     .tables li {
-      padding-block: 9px;
+      padding-block: 0;
+    }
+    .tables li::before {
+      top: 11px;
     }
     .tables a {
+      display: block;
+      padding: 12px 0;
       font-size: 14px;
     }
     .relations li {
       grid-template-columns: minmax(0, 1fr);
     }
     summary {
-      padding: 10px 0;
+      padding: 11px 0;
     }
   }
 </style>
