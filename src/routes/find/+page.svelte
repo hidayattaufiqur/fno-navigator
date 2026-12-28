@@ -4,7 +4,7 @@
   import { tableDefs, flows } from '$lib/data/flows'
   import { canonicalModule, missingTableIssueUrl } from '$lib/utils'
   import { tableHref } from '$lib/tablePages'
-  import { DEFAULT_HOPS, findState } from '$lib/stores/findState'
+  import { findState } from '$lib/stores/findState'
   import { fkLoadState, fkLoadError, loadFkMap, getAllFkTableNames } from '$lib/stores/fkMap'
   import { specificityLoadState, specificityLoadError, loadSpecificity } from '$lib/stores/specificity'
   import { findPaths as findPathsLegacy } from '$lib/pathfinder'
@@ -33,6 +33,7 @@
 
   // ── Bind store fields to local vars for template convenience ───────────────
 
+  const DEFAULT_HOPS = 3
   let sourceInput = ''
   let targetInput = ''
   let sourceTable = ''
