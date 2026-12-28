@@ -48,7 +48,7 @@
   let canvasHeight = $derived(tree.height + 2 * MARGIN)
   let offsetX = $derived((canvasWidth - tree.width) / 2)
   // a little too wide: shrink it to fit; much too wide: keep it readable and let it scroll
-  let scale = $derived(boxWidth / canvasWidth > 0.84 ? boxWidth / canvasWidth : 1)
+  let scale = $derived(boxWidth / canvasWidth > 0.85 ? boxWidth / canvasWidth : 1)
 
   // Resting on a table or a line brings out what belongs to it
   let picked = $derived(hoveredNode ?? focusedNode)

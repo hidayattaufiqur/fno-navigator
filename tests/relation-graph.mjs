@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { joinEdges, schemaOnlyJoins } from '../src/lib/graph/joinEdges.js'
 import { joinLine, joinTree, nameLines } from '../src/lib/graph/joinTree.js'
 import { flows } from '../src/lib/data/flows.ts'
@@ -43,7 +44,11 @@ const none = () => false
   assert.deepEqual(schemaOnlyJoins(mirrored('LedgerJournalTrans', 'Voucher', 'CustTrans', 'Voucher'), withRemark, none), [], 'a remark after a documented join must not bring it back as a schema join (FIELD_PAIR)')
 }
 
-const size = (name) => ({ w: Math.max(...nameLines(name).map((line) => line.length)) * 8 + 24, h: nameLines(name).length * 16 + 14 })
+const sizeWith = (longest) => (name) => {
+  const lines = nameLines(name, longest)
+  return { w: Math.max(...lines.map((line) => line.length)) * 8 + 24, h: lines.length * 16 + 14 }
+}
+const LAYOUTS = [['desktop', sizeWith(19), 660], ['phone', sizeWith(14), 310]]
 const star = (count) => Array.from({ length: count }, (_, i) => ({ from: 'Centre', to: `Table${i}` }))
 
 function assertApart(boxes, where) {
@@ -55,17 +60,27 @@ function assertApart(boxes, where) {
 
 /** Points along a drawn line, without its ends. */
 function pointsOn(join, boxes) {
-  const [x0, y0, x1, y1, x2, y2, x3, y3] = joinLine(join, boxes).d.match(/-?[\d.]+/g).map(Number)
-  return Array.from({ length: 39 }, (_, i) => {
-    const t = (i + 1) / 40, u = 1 - t
-    const at = (a, b, c, d) => u ** 3 * a + 3 * u * u * t * b + 3 * u * t * t * c + t ** 3 * d
-    return { x: at(x0, x1, x2, x3), y: at(y0, y1, y2, y3) }
-  })
+  const points = []
+  let at = null
+  for (const [, command, rest] of joinLine(join, boxes).d.matchAll(/([MLC])([^MLC]*)/g)) {
+    const n = rest.trim().split(/\s+/).map(Number)
+    const end = { x: n.at(-2), y: n.at(-1) }
+    if (command !== 'M') {
+      const [b, c] = command === 'C' ? [{ x: n[0], y: n[1] }, { x: n[2], y: n[3] }] : [at, end]
+      for (let i = 1; i <= 40; i++) {
+        const t = i / 40, u = 1 - t
+        const mix = (axis) => u ** 3 * at[axis] + 3 * u * u * t * b[axis] + 3 * u * t * t * c[axis] + t ** 3 * end[axis]
+        points.push({ x: mix('x'), y: mix('y') })
+      }
+    }
+    at = end
+  }
+  return points.slice(0, -1)
 }
 
 function crossings(joins, boxes) {
   const paths = joins.map((join) => pointsOn(join, boxes))
-  const turn = (a, b, c) => Math.sign((b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x))
+  const turn = (a, b, c) => Math.sign(Math.round(((b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x)) * 1e6))
   const cross = (a, b, c, d) => turn(a, b, c) * turn(a, b, d) < 0 && turn(c, d, a) * turn(c, d, b) < 0
   let count = 0
   paths.forEach((p, i) => paths.slice(i + 1).forEach((q) => {
@@ -75,24 +90,33 @@ function crossings(joins, boxes) {
 }
 
 for (let count = 1; count <= 60; count++) {
-  const { boxes } = joinTree(star(count), 'Centre', size)
+  const { boxes } = joinTree(star(count), 'Centre', sizeWith(19))
   assert.equal(boxes.size, count + 1, 'every table needs a place (joinTree)')
   assertApart(boxes, `a star of ${count}`)
 }
+const fkMap = JSON.parse(readFileSync(new URL('../static/data/fk-map.json', import.meta.url), 'utf8'))
+const schemaBetween = (tables) => tables.flatMap((parent) => (fkMap[parent] ?? [])
+  .filter(([child]) => child !== parent && tables.includes(child))
+  .map(([child, parentField, childField]) => schema(child, childField, parent, parentField)))
+
 for (const flow of flows) {
-  for (const stage of flow.stages.filter((s) => s.relations?.length)) {
-    const where = `${flow.id}/${stage.id}`
-    const joins = joinEdges(stage.relations, none)
+  for (const stage of flow.stages) {
+    const described = Boolean(stage.relations?.length)
+    const joins = joinEdges(described ? stage.relations : schemaBetween(stage.tables), none)
+    if (!joins.length) continue
     const joinsOf = (name) => joins.filter((join) => join.from === name || join.to === name).length
     const start = joins.flatMap((join) => [join.from, join.to]).sort((a, b) => joinsOf(b) - joinsOf(a))[0]
-    const { boxes } = joinTree(joins, start, size, 660)
-    assert.deepEqual(new Set(boxes.keys()), new Set(joins.flatMap((join) => [join.from, join.to])), `${where} must show every table (joinTree)`)
-    assertApart(boxes, where)
-    assert.equal(crossings(joins, boxes), 0, `lines cross in ${where} (joinTree)`)
-    for (const join of joins) {
-      for (const [name, box] of boxes) {
-        const hit = pointsOn(join, boxes).some((p) => Math.abs(p.x - box.x) < box.w / 2 && Math.abs(p.y - box.y) < box.h / 2)
-        assert.ok(!hit, `the line ${join.from} to ${join.to} runs under ${name} in ${where} (joinLine)`)
+    for (const [screen, size, room] of LAYOUTS) {
+      const where = `${flow.id}/${stage.id} on a ${screen}`
+      const { boxes } = joinTree(joins, start, size, room)
+      assert.deepEqual(new Set(boxes.keys()), new Set(joins.flatMap((join) => [join.from, join.to])), `${where} must show every table (joinTree)`)
+      assertApart(boxes, where)
+      if (described) assert.equal(crossings(joins, boxes), 0, `lines cross in ${where} (joinTree)`)
+      for (const join of joins) {
+        for (const [name, box] of boxes) {
+          const hit = pointsOn(join, boxes).some((p) => Math.abs(p.x - box.x) < box.w / 2 && Math.abs(p.y - box.y) < box.h / 2)
+          assert.ok(!hit, `the line ${join.from} to ${join.to} runs under ${name} in ${where} (joinLine)`)
+        }
       }
     }
   }
@@ -101,4 +125,4 @@ for (const name of ['CustTable', 'SalesQuotationTable', 'SubledgerVoucherGeneral
   assert.equal(nameLines(name).join(''), name, 'a table name is shown in full (nameLines)')
   assert.ok(nameLines(name).every((line) => line.length <= 19), `${name} must fit in two short lines (nameLines)`)
 }
-console.log('OK relation graph — joins drawn once, direction only with proof, no crossing lines in any step, boxes apart')
+console.log('OK relation graph — joins drawn once, direction only with proof, no crossing lines in any step, no line under a box, on a desktop and a phone')

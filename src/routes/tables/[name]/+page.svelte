@@ -588,7 +588,7 @@
             </ForceGraph3D>
           </div>
         {:else}
-          <RelationGraph here tableName={data.name} relations={drawSchema ? allEdges : data.relationsUsing} />
+          {#key data.name}<RelationGraph here tableName={data.name} relations={drawSchema ? allEdges : data.relationsUsing} />{/key}
         {/if}
       </SectionToggle>
     {/if}

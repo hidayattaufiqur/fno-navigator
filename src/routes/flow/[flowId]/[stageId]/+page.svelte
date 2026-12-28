@@ -2,6 +2,7 @@
   import { onMount } from 'svelte'
   import { goto, afterNavigate } from '$app/navigation'
   import { flows } from '$lib/data/flows'
+  import CodeName from '$lib/components/CodeName.svelte'
   import RelationGraph from '$lib/components/RelationGraph.svelte'
   import { fkLoadState, loadFkMap, getFkEdgesBetween } from '$lib/stores/fkMap'
   import { tableHref } from '$lib/tablePages'
@@ -181,7 +182,7 @@
               <h3>Creates rows in</h3>
               <ul class="tables">
                 {#each stage.impact.creates as tableName}
-                  <li class="yes"><a href={tableHref(tableName)} class="mono">{tableName}</a></li>
+                  <li class="yes"><a href={tableHref(tableName)} class="mono"><CodeName name={tableName} /></a></li>
                 {/each}
               </ul>
               </div>
@@ -191,7 +192,7 @@
               <h3>Does not create</h3>
               <ul class="tables">
                 {#each stage.impact.doesNot as tableName}
-                  <li class="no"><a href={tableHref(tableName)} class="mono">{tableName}</a></li>
+                  <li class="no"><a href={tableHref(tableName)} class="mono"><CodeName name={tableName} /></a></li>
                 {/each}
               </ul>
               </div>
@@ -236,7 +237,7 @@
         {#if graphHub}
           <section aria-labelledby="diagram-title">
             <h2 id="diagram-title">How the tables connect</h2>
-            <RelationGraph tableName={graphHub} relations={drawnRelations} />
+            {#key stage}<RelationGraph tableName={graphHub} relations={drawnRelations} />{/key}
           </section>
         {/if}
         <section aria-labelledby="tables-title">

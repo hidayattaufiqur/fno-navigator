@@ -4,12 +4,13 @@
  * nearly always form a tree, and a tree has no crossing lines.
  *
  * @typedef {{ from: string; to: string }} Join
- * @typedef {{ x: number; y: number; w: number; h: number; depth: number; side: number }} Box  x and y are its centre
+ * @typedef {{ x: number; y: number; w: number; h: number; depth: number; side: number; column: [number, number] }} Box
+ *   x and y are its centre, column is the left and right edge of the column it stands in
  */
 
 const ROW_GAP = 14
 const GROUP_GAP = 26
-const COLUMN_GAP = { min: 34, max: 110 }
+const COLUMN_GAP = { min: 38, max: 110 }
 const LONGEST_CHAIN = 3 // deeper than this, the start table moves to the middle of the chain
 const ONE_SIDE = 8 // more neighbours than this go on both sides of the start table
 
@@ -139,7 +140,7 @@ export function joinTree(joins, start, sizeOf, room = 0) {
     const side = sideOf.get(name)
     const column = depth * side
     const x = side < 0 ? leftEdge.get(column) + columns.get(column) - w / 2 : leftEdge.get(column) + w / 2
-    boxes.set(name, { x, y: y.get(name), w, h, depth, side })
+    boxes.set(name, { x, y: y.get(name), w, h, depth, side, column: [leftEdge.get(column), leftEdge.get(column) + columns.get(column)] })
   }
   return { boxes, start: trees[0]?.root, width: boxesWide + gap * (order.length - 1), height }
 }
@@ -151,7 +152,8 @@ export function joinTree(joins, start, sizeOf, room = 0) {
 export function joinLine({ from, to }, boxes) {
   const a = boxes.get(from)
   const b = boxes.get(to)
-  const END = 5 // room for the arrowhead
+  const END = 5 // space between a line and its box
+  const ARROW = 6 // the line runs straight into its arrowhead
   let p, q, bendP, bendQ
   if (a.depth === b.depth && a.side === b.side) {
     const between = [...boxes.values()].some((c) => c !== a && c !== b && c.depth === a.depth && c.side === a.side && (c.y - a.y) * (c.y - b.y) < 0)
@@ -169,12 +171,18 @@ export function joinLine({ from, to }, boxes) {
       q = bendQ = { x, y: b.y - down * (b.h / 2 + 2) }
     }
   } else {
-    const facing = (box, other) => Math.sign(other.depth * other.side - box.depth * box.side)
-    p = { x: a.x + facing(a, b) * (a.w / 2 + END), y: a.y }
-    q = { x: b.x + facing(b, a) * (b.w / 2 + END), y: b.y }
-    const middle = (p.x + q.x) / 2
-    bendP = { x: middle, y: p.y }
-    bendQ = { x: middle, y: q.y }
+    // straight past the wider boxes of its own column, then a bend between the columns
+    const facing = Math.sign(b.depth * b.side - a.depth * a.side)
+    const exit = (box, way) => (way > 0 ? box.column[1] : box.column[0]) + way * END
+    p = { x: a.x + facing * (a.w / 2 + END), y: a.y }
+    q = { x: b.x - facing * (b.w / 2 + END), y: b.y }
+    const from = { x: exit(a, facing) + facing * ARROW, y: p.y }
+    const to = { x: exit(b, -facing) - facing * ARROW, y: q.y }
+    const middle = (from.x + to.x) / 2
+    return {
+      d: `M ${p.x} ${p.y} L ${from.x} ${from.y} C ${middle} ${from.y} ${middle} ${to.y} ${to.x} ${to.y} L ${q.x} ${q.y}`,
+      middle: { x: middle, y: (p.y + q.y) / 2 },
+    }
   }
   return {
     d: `M ${p.x} ${p.y} C ${bendP.x} ${bendP.y} ${bendQ.x} ${bendQ.y} ${q.x} ${q.y}`,
