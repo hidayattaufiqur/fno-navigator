@@ -37,7 +37,7 @@ A process is a line, a stage is a stop. The same mark returns everywhere, so a v
 10. The page scrolls when the pointer is over a diagram. Ctrl and the wheel, or the buttons, zoom.
 11. Light and dark are equal. Text has a contrast of at least 4.5 to 1 in both.
 12. What the visitor chose is in the address (`from`, `to`, `graph`, `modules`), so a page can be shared, reloaded and left with Back.
-    Without it a page starts empty.
+    The path finder also keeps the last search during a visit, until Clear or a second click on its menu link.
 13. A list that is already there stays until the new one is ready. Nothing blinks.
 
 ## Where it lives

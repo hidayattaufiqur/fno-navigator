@@ -34,10 +34,10 @@
   // ── Bind store fields to local vars for template convenience ───────────────
 
   const DEFAULT_HOPS = 3
-  let sourceInput = ''
-  let targetInput = ''
-  let sourceTable = ''
-  let targetTable = ''
+  let sourceInput = $findState.sourceInput
+  let targetInput = $findState.targetInput
+  let sourceTable = $findState.sourceTable
+  let targetTable = $findState.targetTable
   let maxHops = $findState.maxHops
   let sortMode = $findState.sortMode
 
@@ -197,13 +197,13 @@
   const FIRST_PATHS = 10
   let showAll = false
 
-  $: findState.set({ maxHops, sortMode })
+  $: findState.set({ sourceInput, targetInput, sourceTable, targetTable, maxHops, sortMode })
 
-  // ── The address decides (?from=X&to=Y) ─────────────────────────────────────
+  // ── Which search to show ───────────────────────────────────────────────────
 
-  // Runs on every visit, also when the menu link is used while this page is open:
-  // without tables in the address the page starts empty.
-  afterNavigate(() => {
+  // Tables in the address come first (?from=X&to=Y). Without them, coming from
+  // another page brings the last search back, and opening /find from /find clears it.
+  afterNavigate(({ from: cameFrom }) => {
     const sp = new URLSearchParams(location.search)
     searchRun++
     clearTimeout(autoRerunTimer)
@@ -218,10 +218,13 @@
     }
     graphOn = resolveGraphFlag()
     replayQueue = hydrateFromParams(sp)
-    selectSource(sp.get('from') ?? '')
-    selectTarget(sp.get('to') ?? '')
+    const tablesGiven = sp.has('from') || sp.has('to')
+    if (tablesGiven || cameFrom?.route.id === '/find') {
+      selectSource(sp.get('from') ?? '')
+      selectTarget(sp.get('to') ?? '')
+      if (!tablesGiven) maxHops = DEFAULT_HOPS
+    }
     if (sourceTable && targetTable) handleFind()
-    else if (!sourceTable && !targetTable) maxHops = DEFAULT_HOPS
   })
 
   onMount(() => {
@@ -1089,6 +1092,7 @@
   <button type="button" class="btn btn-primary find-btn" on:click={handleFind} disabled={searchState === 'running'}>
     {searchState === 'running' ? 'Searching…' : 'Find paths'}
   </button>
+  <a href="/find" class="btn clear-btn" class:unused={!sourceInput && !targetInput}>Clear</a>
 </section>
 
 {#if searchError}
@@ -1433,6 +1437,10 @@
   }
   .find-btn {
     min-width: 104px;
+  }
+  /* keeps its place while empty, so the fields do not jump at the first letter */
+  .clear-btn.unused {
+    visibility: hidden;
   }
   .suggestions {
     position: absolute;
@@ -1874,9 +1882,13 @@
       rotate: 90deg;
     }
     .finder-controls,
-    .find-btn {
+    .find-btn,
+    .clear-btn {
       grid-column: 1 / -1;
       margin: 0;
+    }
+    .clear-btn.unused {
+      display: none;
     }
     .show-graph-btn,
     .hide-graph-btn {
