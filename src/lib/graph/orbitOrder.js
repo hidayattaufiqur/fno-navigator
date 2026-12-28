@@ -46,18 +46,30 @@ export function orbitOrder(names, pairs) {
 }
 
 /**
- * Points on an ellipse, starting at the top, stretched until no two boxes of
- * `width` x `height` touch.
+ * Places around a centre box, clockwise from the top: one above, a bowed column
+ * right, one below, a bowed column left. A name keeps its full width this way,
+ * and no two boxes of `width` x `height` touch.
  */
-export function orbitPoints(count, radius, width, height) {
-  const angles = Array.from({ length: count }, (_, i) => (2 * Math.PI * i) / count - Math.PI / 2)
-  const radiusY = count > 1 ? Math.max(radius, height / (2 * Math.sin(Math.PI / count))) : radius
-  let radiusX = radius
-  angles.forEach((angle, i) => {
-    const next = angles[(i + 1) % count]
-    const dy = radiusY * Math.abs(Math.sin(angle) - Math.sin(next))
-    const dx = Math.abs(Math.cos(angle) - Math.cos(next))
-    if (dy < height - 1e-6 && dx > 1e-6) radiusX = Math.max(radiusX, width / dx)
+export function orbitPoints(count, reach, width, height) {
+  const below = count > 2 && count % 2 === 0
+  const above = below || count % 2 === 1
+  const perSide = (count - above - below) / 2
+  const step = Math.max(height + 14, Math.min(100, 400 / (perSide + above + below)))
+  const top = ((Math.max(perSide, 1) - 1) / 2) * step + Math.max(step, height + 26)
+  const inward = Math.max(0, Math.min(reach - width - 24, 60))
+  const right = Array.from({ length: perSide }, (_, i) => {
+    const y = (i - (perSide - 1) / 2) * step
+    return { x: reach - inward * (y / top) ** 2, y }
   })
-  return { radiusX, radiusY, points: angles.map((a) => ({ x: radiusX * Math.cos(a), y: radiusY * Math.sin(a) })) }
+  const left = right.map(({ x, y }) => ({ x: -x, y })).reverse()
+  const points = [...(above ? [{ x: 0, y: -top }] : []), ...right, ...(below ? [{ x: 0, y: top }] : []), ...left]
+  return { points, top: Math.min(...points.map((p) => p.y)), bottom: Math.max(0, ...points.map((p) => p.y)) }
+}
+
+/** A long table name in two lines, split between two of its words. */
+export function nameLines(name, max = 21) {
+  if (name.length <= max) return [name]
+  const cuts = [...name.matchAll(/(?<=[a-z0-9])(?=[A-Z])/g)].map((m) => m.index)
+  const cut = cuts.sort((a, b) => Math.abs(a - name.length / 2) - Math.abs(b - name.length / 2))[0]
+  return cut ? [name.slice(0, cut), name.slice(cut)] : [name]
 }

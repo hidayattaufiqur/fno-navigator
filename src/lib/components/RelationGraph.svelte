@@ -1,11 +1,12 @@
 <script>
   import { goto } from '$app/navigation'
   import { joinEdges } from '$lib/graph/joinEdges'
-  import { orbitOrder, orbitPoints } from '$lib/graph/orbitOrder'
+  import { nameLines, orbitOrder, orbitPoints } from '$lib/graph/orbitOrder'
   import { isDocumentedFk } from '$lib/graph/documentedFk'
   import { tableHref } from '$lib/tablePages'
+  import { tableDefs } from '$lib/data/flows'
+  import { canonicalModule } from '$lib/utils'
 
-  /** @type {string} */
   let { tableName, relations } = $props()
 
   /** @typedef {{ from: string; to: string; fields?: string[]; note?: string; source?: 'manual'|'schema' }} Relation */
@@ -27,6 +28,7 @@
   let dragStart  = $state({ x: 0, y: 0, panX: 0, panY: 0 })
   let svgEl      = $state(/** @type {SVGSVGElement | null} */ (null))
   let scrollEl   = $state(/** @type {HTMLDivElement | null} */ (null))
+  let boxWidth   = $state(0)
 
   // The plain wheel and one finger scroll the page; Ctrl + wheel zooms.
   // Not passive, so preventDefault can stop the browser's own zoom.
@@ -82,16 +84,18 @@
 
   // ── Layout constants ────────────────────────────────────────────────────────
 
-  /** Width / height of satellite (non-centre) nodes, in SVG units */
-  const SATELLITE_NODE_W = 124
-  const SATELLITE_NODE_H = 28
+  // The picture is drawn at its real size, so text keeps these sizes on screen
+  const FONT = 13
+  const CHAR = 0.62 // width of one 0xProto character, as a share of the font size
+  const LINE = 16
+  const textWidth = (text) => text.length * FONT * CHAR
 
-  /** Width / height of the centre (current-table) node */
-  const CENTER_NODE_W = 150
-  const CENTER_NODE_H = 34
-
-  /** Minimum orbit radius from centre to satellite centres */
-  const MIN_ORBIT_RADIUS = 200
+  /** @param {string} name */
+  function nodeSize(name) {
+    const lines = nameLines(name)
+    return { lines, w: Math.max(...lines.map(textWidth)) + 24, h: lines.length * LINE + 14 }
+  }
+  const moduleOf = (name) => canonicalModule(tableDefs[name]?.module) ?? undefined
 
   // ── Derived graph data ─────────────────────────────────────────────────────
 
@@ -114,21 +118,26 @@
 
   // ── Canvas sizing ──────────────────────────────────────────────────────────
 
-  // Scale orbit radius up as more satellites are added
-  let orbitRadius = $derived(
-    satellites.length <= 4 ? MIN_ORBIT_RADIUS :
-    satellites.length <= 8 ? MIN_ORBIT_RADIUS + 45 :
-                             MIN_ORBIT_RADIUS + 90
-  )
-  let orbit = $derived(orbitPoints(satellites.length, orbitRadius, SATELLITE_NODE_W + 10, SATELLITE_NODE_H + 4))
-  let canvasWidth  = $derived(Math.max(520, 2 * orbit.radiusX + 240))
-  let canvasHeight = $derived(Math.max(360, 2 * orbit.radiusY + 100))
+  let sizes = $derived(Object.fromEntries([tableName, ...satellites].map((name) => [name, nodeSize(name)])))
+  let modules = $derived([...new Set([tableName, ...satellites].map(moduleOf).filter(Boolean))])
+  let widest = $derived(Math.max(0, ...satellites.map((name) => sizes[name].w)))
+  let tallest = $derived(Math.max(0, ...satellites.map((name) => sizes[name].h)))
+
+  // As wide as the page gives, but never so narrow that the lines disappear
+  let reach = $derived(Math.max((widest + sizes[tableName].w) / 2 + 40, Math.min(boxWidth / 2 - widest / 2 - 14, 400)))
+  let orbit = $derived(orbitPoints(satellites.length, reach, widest, tallest))
+  let canvasWidth  = $derived(Math.max(boxWidth, 2 * reach + widest + 28))
+  let canvasHeight = $derived(orbit.bottom - orbit.top + 2 * 44)
   let centerX = $derived(canvasWidth  / 2)
-  let centerY = $derived(canvasHeight / 2)
+  let centerY = $derived(44 - orbit.top)
 
   let satellitePositions = $derived(
     Object.fromEntries(
-      satellites.map((table, i) => [table, { x: centerX + orbit.points[i].x, y: centerY + orbit.points[i].y }])
+      satellites.map((table, i) => {
+        const { x, y } = orbit.points[i]
+        const inwards = Math.sign(x) * ((widest - sizes[table].w) / 2) // the inner edges of a column line up
+        return [table, { x: centerX + x - inwards, y: centerY + y }]
+      })
     )
   )
 
@@ -142,29 +151,38 @@
       : (satellitePositions[name] ?? { x: centerX, y: centerY })
   }
 
-  /** Returns the border point of node `name` in the direction of node `toward`,
-   *  with a gap so arrowheads clear the node border visually.
-   * @param {string} name @param {string} toward @returns {Point} */
-  function nodeBorderPoint(name, toward) {
+  /** Where a line towards `to` leaves the box of `name`, with a small gap for the arrowhead.
+   * @param {string} name @param {Point} to @returns {Point} */
+  function nodeBorderPoint(name, to) {
     const from = nodeCenter(name)
-    const to   = nodeCenter(toward)
-    const isCenter = name === tableName
-    // 12px gap: arrowheads are ~5px deep; extra margin prevents visual overlap
-    const halfW = (isCenter ? CENTER_NODE_W : SATELLITE_NODE_W) / 2 + 12
-    const halfH = (isCenter ? CENTER_NODE_H : SATELLITE_NODE_H) / 2 + 12
-    const dx = to.x - from.x
-    const dy = to.y - from.y
-    const absDx = Math.abs(dx)
-    const absDy = Math.abs(dy)
+    const side = Math.sign(centerX - from.x)
+    // a box in a column is always left at its inner edge, so no line runs under its neighbours
+    if (name !== tableName && side) return { x: from.x + side * (sizes[name].w / 2 + 5), y: from.y }
+    const halfW = sizes[name].w / 2 + 5
+    const halfH = sizes[name].h / 2 + 5
+    const absDx = Math.abs(to.x - from.x)
+    const absDy = Math.abs(to.y - from.y)
     if (absDx === 0 && absDy === 0) return from
     const scale = Math.min(absDx > 0 ? halfW / absDx : Infinity, absDy > 0 ? halfH / absDy : Infinity)
-    return { x: from.x + dx * scale, y: from.y + dy * scale }
+    return { x: from.x + (to.x - from.x) * scale, y: from.y + (to.y - from.y) * scale }
   }
 
-  /** Truncates a string with an ellipsis if it exceeds `max` characters.
-   * @param {string} text @param {number} [max] @returns {string} */
-  function truncate(text, max = 16) {
-    return text.length <= max ? text : text.slice(0, max - 1) + '…'
+  /** A line to the centre is straight; one between two other tables bends around the boxes in its way. */
+  function edgeLine(edge) {
+    const a = nodeCenter(edge.from)
+    const b = nodeCenter(edge.to)
+    const bend = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }
+    if (edge.from !== tableName && edge.to !== tableName) {
+      const sameSide = (a.x - centerX) * (b.x - centerX) > 0
+      if (sameSide) bend.x -= Math.sign(a.x - centerX) * (widest / 2 + 30 + Math.abs(a.y - b.y) / 4)
+      else if (Math.abs(bend.y - centerY) < 60) bend.y = centerY + (bend.y < centerY ? -1 : 1) * 110
+    }
+    const p1 = nodeBorderPoint(edge.from, bend)
+    const p2 = nodeBorderPoint(edge.to, bend)
+    return {
+      d: `M ${p1.x} ${p1.y} Q ${bend.x} ${bend.y} ${p2.x} ${p2.y}`,
+      middle: { x: (p1.x + 2 * bend.x + p2.x) / 4, y: (p1.y + 2 * bend.y + p2.y) / 4 },
+    }
   }
 
   // ── Edge styling helpers ───────────────────────────────────────────────────
@@ -203,11 +221,13 @@
       <button class="graph-zoom-btn" onclick={() => zoomTo(zoom / 1.3)} title="Zoom out" aria-label="Zoom out">−</button>
       <button class="graph-zoom-btn" onclick={resetView} title="Reset view" aria-label="Reset view" >⟳</button>
     </div>
-    <div class="scroll" bind:this={scrollEl}>
+    <div class="scroll" bind:this={scrollEl} bind:clientWidth={boxWidth}>
     <svg
       bind:this={svgEl}
       viewBox="{panX} {panY} {canvasWidth / zoom} {canvasHeight / zoom}"
-      style="--w: {canvasWidth}px; cursor: {isDragging ? 'grabbing' : 'grab'};"
+      width={canvasWidth}
+      height={canvasHeight}
+      style="cursor: {isDragging ? 'grabbing' : 'grab'};"
       role="img"
       aria-label="Table relation graph for {tableName}"
       onmousedown={startDrag}
@@ -236,13 +256,12 @@
         {@const isOutgoing = edge.from === focusTable}
         {@const isFocused = isOutgoing || edge.to === focusTable}
         {@const isSchema = edge.source === 'schema'}
-        {@const p1 = nodeBorderPoint(edge.from, edge.to)}
-        {@const p2 = nodeBorderPoint(edge.to, edge.from)}
+        {@const line = edgeLine(edge)}
         {@const isHovered = hoveredEdge === edge}
 
         <!-- Transparent wider hitbox for easier hover -->
-        <line
-          x1={p1.x} y1={p1.y} x2={p2.x} y2={p2.y}
+        <path
+          d={line.d} fill="none"
           stroke="transparent" stroke-width="14"
           style="cursor: crosshair;"
           role="presentation"
@@ -251,53 +270,28 @@
         />
 
         <!-- Visible line (pointer-events off — hitbox handles interaction) -->
-        <line
-          x1={p1.x} y1={p1.y} x2={p2.x} y2={p2.y}
+        <path
+          d={line.d} fill="none"
           style="stroke: {edgeColour(edge.directed, isOutgoing, isFocused, isHovered)}"
-          stroke-width={isHovered ? 1.5 : 1}
+          stroke-width={isHovered ? 2.5 : isFocused ? 1.75 : 1.25}
           stroke-dasharray={isSchema ? '4 3' : null}
           marker-end={edge.directed ? `url(#${edgeMarker(isOutgoing, isHovered)})` : null}
           pointer-events="none"
         >
           <title>{edge.from} {edge.directed ? '→' : '='} {edge.to}{edge.fields?.length ? `\nFK: ${edge.fields.join(', ')}` : ''}{edge.note ? `\n${edge.note}` : ''}{isSchema ? '\n(from FK schema)' : ''}</title>
-        </line>
+        </path>
       {/each}
-
-      <!-- ── FK field label on hovered edge ── -->
-      {#if hoveredEdge?.fields?.length}
-        {@const p1 = nodeBorderPoint(hoveredEdge.from, hoveredEdge.to)}
-        {@const p2 = nodeBorderPoint(hoveredEdge.to, hoveredEdge.from)}
-        {@const mx = (p1.x + p2.x) / 2}
-        {@const my = (p1.y + p2.y) / 2}
-        {@const label = hoveredEdge.fields[0]}
-        {@const labelWidth = label.length * 8.5 + 22}
-        {@const padding = 8}
-        {@const rx = Math.max(padding, Math.min(canvasWidth - labelWidth - padding, mx - labelWidth / 2))}
-        {@const ry = my - 12}
-        {@const rh = 24}
-        <rect
-          x={rx} y={ry}
-          width={labelWidth} height={rh} rx="6"
-          style="fill: var(--clr-label-bg); stroke: var(--clr-label-bd);"
-          stroke-width="1"
-          pointer-events="none"
-        />
-        <text
-          x={rx + labelWidth / 2} y={ry + rh / 2}
-          text-anchor="middle"
-          dominant-baseline="central"
-          fill="var(--clr-text)"
-          font-size="10.5"
-          font-family="var(--mono)"
-          pointer-events="none">{label}</text>
-      {/if}
 
       <!-- ── Satellite nodes ── -->
       {#each satellites as satelliteName}
         {@const pos = satellitePositions[satelliteName]}
+        {@const size = sizes[satelliteName]}
         {@const isHovered = hoveredNode === satelliteName}
         <g
-          transform="translate({pos.x - SATELLITE_NODE_W / 2}, {pos.y - SATELLITE_NODE_H / 2})"
+          class="node"
+          class:near={isHovered || focusedNode === satelliteName}
+          data-module={moduleOf(satelliteName)}
+          transform="translate({pos.x - size.w / 2}, {pos.y - size.h / 2})"
           role="button"
           aria-disabled={!tableHref(satelliteName)}
           aria-label={tableHref(satelliteName) ? `View ${satelliteName} table reference` : `${satelliteName}, no page yet`}
@@ -311,42 +305,41 @@
           onkeydown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openTable(satelliteName) } }}
         >
           <title>{satelliteName}</title>
-          <rect
-            width={SATELLITE_NODE_W} height={SATELLITE_NODE_H} rx="6"
-            style="fill: {isHovered ? 'var(--clr-node-sat-hover)' : 'var(--clr-bg)'}; stroke: {isHovered ? 'var(--clr-node-sat-hover-bd)' : 'var(--clr-node-sat-bd)'};"
-            stroke-width="1"
-          />
-          <text
-            x={SATELLITE_NODE_W / 2} y={SATELLITE_NODE_H / 2 + 5}
-            text-anchor="middle"
-            style="fill: var(--clr-text);"
-            font-size="12"
-            font-family="var(--mono)"
-            pointer-events="none">{truncate(satelliteName)}</text>
+          <rect width={size.w} height={size.h} rx="6" />
+          {#each size.lines as part, i}
+            <text x={size.w / 2} y={size.h / 2 + (i - (size.lines.length - 1) / 2) * LINE}>{part}</text>
+          {/each}
         </g>
       {/each}
 
       <!-- ── Centre node (current table) ── -->
       <g
-        transform="translate({centerX - CENTER_NODE_W / 2}, {centerY - CENTER_NODE_H / 2})"
+        class="node centre"
+        data-module={moduleOf(tableName)}
+        transform="translate({centerX - sizes[tableName].w / 2}, {centerY - sizes[tableName].h / 2})"
         role="presentation"
       >
-        <rect
-          width={CENTER_NODE_W} height={CENTER_NODE_H} rx="6"
-          style="fill: var(--clr-node-ctr); stroke: var(--clr-node-ctr-bd);"
-          stroke-width="1.5"
-        />
-        <text
-          x={CENTER_NODE_W / 2} y={CENTER_NODE_H / 2 + 5}
-          text-anchor="middle"
-          style="fill: var(--clr-bg);"
-          font-size="13.5"
-          font-family="var(--mono)"
-          pointer-events="none">{truncate(tableName, 19)}</text>
+        <rect width={sizes[tableName].w} height={sizes[tableName].h} rx="6" />
+        {#each sizes[tableName].lines as part, i}
+          <text x={sizes[tableName].w / 2} y={sizes[tableName].h / 2 + (i - (sizes[tableName].lines.length - 1) / 2) * LINE}>{part}</text>
+        {/each}
       </g>
+
+      <!-- ── The fields of the line under the pointer, drawn last so that nothing covers them ── -->
+      {#if hoveredEdge?.fields?.length}
+        {@const label = hoveredEdge.fields[0]}
+        {@const w = textWidth(label) + 20}
+        {@const { middle } = edgeLine(hoveredEdge)}
+        {@const x = Math.max(8, Math.min(canvasWidth - w - 8, middle.x - w / 2))}
+        <g transform="translate({x}, {middle.y - 14})" pointer-events="none">
+          <rect width={w} height="28" rx="6" style="fill: var(--clr-label-bg); stroke: var(--clr-label-bd);" />
+          <text x={w / 2} y="14">{label}</text>
+        </g>
+      {/if}
     </svg>
     </div>
     <ul class="key">
+      {#each modules as name}<li data-module={name}><b></b>{name}</li>{/each}
       <li><i style="--c: var(--clr-edge-out-h)"></i>Points to</li>
       <li><i style="--c: var(--clr-edge-in-h)"></i>Is pointed to by</li>
       <li><i class="dashed"></i>From the database schema</li>
@@ -370,36 +363,56 @@
   }
   svg {
     display: block;
-    width: 100%;
-    max-height: 620px;
+  }
+  /* a table has the colour of its module */
+  .node rect {
+    fill: color-mix(in srgb, var(--line, var(--clr-text-faint)) 14%, var(--clr-bg));
+    stroke: var(--line, var(--clr-text-faint));
+    stroke-width: 1.5;
+  }
+  .node.near rect {
+    fill: color-mix(in srgb, var(--line, var(--clr-text-faint)) 34%, var(--clr-bg));
+    stroke-width: 2.5;
+  }
+  .node.centre rect {
+    fill: color-mix(in srgb, var(--line, var(--clr-text-faint)) 42%, var(--clr-bg));
+    stroke-width: 2.5;
+  }
+  text {
+    fill: var(--clr-text);
+    font: 13px var(--mono);
+    text-anchor: middle;
+    dominant-baseline: central;
+    pointer-events: none;
   }
   .key {
     display: flex;
     flex-wrap: wrap;
-    gap: 4px 24px;
-    padding: 12px 16px;
+    gap: 2px 18px;
+    padding: 8px 14px;
     border-top: 1px solid var(--clr-border-subtle);
     color: var(--clr-text-muted);
-    font-size: 14px;
+    font-size: 13px;
     list-style: none;
   }
   .key li {
     display: flex;
     align-items: center;
-    gap: 9px;
+    gap: 7px;
   }
   .key i {
     width: 24px;
     border-top: 2px solid var(--c, var(--clr-text-faint));
   }
+  .key b {
+    width: 14px;
+    height: 10px;
+    border: 1.5px solid var(--line);
+    border-radius: 3px;
+    background: color-mix(in srgb, var(--line) 14%, var(--clr-bg));
+  }
   .key .dashed {
     border-top-style: dashed;
-  }
-  @media (max-width: 720px) {
-    svg {
-      width: calc(var(--w) * 0.95);
-      max-height: none;
-    }
   }
   @media (hover: none) {
     .hint {
@@ -417,8 +430,8 @@
   }
 
   .graph-zoom-btn {
-    width: 36px;
-    height: 36px;
+    width: 30px;
+    height: 30px;
     display: flex;
     align-items: center;
     justify-content: center;

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { joinEdges, schemaOnlyJoins } from '../src/lib/graph/joinEdges.js'
-import { orbitCost, orbitOrder, orbitPoints } from '../src/lib/graph/orbitOrder.js'
+import { nameLines, orbitCost, orbitOrder, orbitPoints } from '../src/lib/graph/orbitOrder.js'
 
 const schema = (from, fromField, to, toField) => ({ from, to, fields: [`${from}.${fromField} → ${to}.${toField}`], source: 'schema' })
 const mirrored = (a, aField, b, bField) => [schema(a, aField, b, bField), schema(b, bField, a, aField)]
@@ -49,9 +49,15 @@ const none = () => false
   assert.equal(orbitCost(order, pairs), 0, 'three separate pairs can always be drawn without crossings')
 }
 for (let count = 1; count <= 60; count++) {
-  const { points } = orbitPoints(count, 290, 134, 32)
-  points.forEach((p, i) => points.slice(i + 1).forEach((q) => {
-    assert.ok(Math.abs(p.x - q.x) >= 133.9 || Math.abs(p.y - q.y) >= 31.9, `boxes overlap with ${count} tables (orbitPoints)`)
+  const { points } = orbitPoints(count, 214, 180, 46)
+  assert.equal(points.length, count, 'every table needs a place (orbitPoints)')
+  const withCentre = [{ x: 0, y: 0 }, ...points]
+  withCentre.forEach((p, i) => withCentre.slice(i + 1).forEach((q) => {
+    assert.ok(Math.abs(p.x - q.x) >= 180 || Math.abs(p.y - q.y) >= 46, `boxes overlap with ${count} tables (orbitPoints)`)
   }))
+}
+for (const name of ['CustTable', 'SalesQuotationTable', 'SubledgerVoucherGeneralJournalEntry', 'DimensionAttributeValueCombination']) {
+  assert.equal(nameLines(name).join(''), name, 'a table name is shown in full (nameLines)')
+  assert.ok(nameLines(name).every((line) => line.length <= 21), `${name} must fit in two short lines (nameLines)`)
 }
 console.log('OK relation graph — joins drawn once, direction only with proof, order without crossings, boxes apart')
