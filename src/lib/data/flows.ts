@@ -2122,7 +2122,7 @@ export const flows: Flow[] = [
             from: 'SubledgerVoucherGeneralJournalEntry',
             to: 'GeneralJournalEntry',
             badge: 'declared FK',
-            note: 'Declared relation; relationship_type is Aggregation.',
+            note: 'Links the voucher from the subledger to the general journal entry it posted.',
             fields: ['SubledgerVoucherGeneralJournalEntry.GeneralJournalEntry = GeneralJournalEntry.RecId']
           },
           {
@@ -2136,7 +2136,7 @@ export const flows: Flow[] = [
             from: 'GeneralJournalAccountEntry',
             to: 'DimensionAttributeValueCombination',
             badge: 'declared FK',
-            note: 'Declared relation; relationship_type is Association.',
+            note: 'The main account and financial dimensions this line is posted to.',
             fields: ['GeneralJournalAccountEntry.LedgerDimension = DimensionAttributeValueCombination.RecId']
           },
           {
@@ -2341,14 +2341,14 @@ export const flows: Flow[] = [
             from: 'LedgerFiscalCalendarPeriod',
             to: 'FiscalCalendarPeriod',
             badge: 'declared FK',
-            note: 'Declared relation; relationship_type is Aggregation.',
+            note: 'The fiscal period this status is about.',
             fields: ['LedgerFiscalCalendarPeriod.FiscalCalendarPeriod = FiscalCalendarPeriod.RecId']
           },
           {
             from: 'LedgerFiscalCalendarPeriod',
             to: 'Ledger',
             badge: 'declared FK',
-            note: 'Declared relation; relationship_type is Aggregation.',
+            note: 'The ledger this status is for. The same period can have another status in another ledger.',
             fields: ['LedgerFiscalCalendarPeriod.Ledger = Ledger.RecId']
           },
         ],
@@ -2425,70 +2425,70 @@ export const flows: Flow[] = [
             from: 'HcmEmployment',
             to: 'HcmWorker',
             badge: 'declared FK',
-            note: 'Declared relation; relationship_type is Aggregation.',
+            note: 'The worker who is employed. A worker can have more than one employment.',
             fields: ['HcmEmployment.Worker = HcmWorker.RecId']
           },
           {
             from: 'HcmEmployment',
             to: 'CompanyInfo',
             badge: 'declared FK',
-            note: 'Declared relation; relationship_type is Aggregation. Endpoint table only — no chip.',
+            note: 'The company that employs the worker.',
             fields: ['HcmEmployment.LegalEntity = CompanyInfo.RecId']
           },
           {
             from: 'HcmWorker',
             to: 'DirPerson',
             badge: 'declared FK',
-            note: 'Declared relation; relationship_type is Aggregation.',
+            note: 'The worker as a person in the address book, with the name.',
             fields: ['HcmWorker.Person = DirPerson.RecId']
           },
           {
             from: 'HcmPositionWorkerAssignment',
             to: 'HcmPosition',
             badge: 'declared FK',
-            note: 'Declared relation; relationship_type is Aggregation. The position-worker bridge — HcmPosition itself has no declared relation to HcmWorker.',
+            note: 'The position that is filled. HcmPosition has no relation to HcmWorker itself; this table connects the two.',
             fields: ['HcmPositionWorkerAssignment.Position = HcmPosition.RecId']
           },
           {
             from: 'HcmPositionWorkerAssignment',
             to: 'HcmWorker',
             badge: 'declared FK',
-            note: 'Declared relation; relationship_type is Aggregation.',
+            note: 'The worker who fills the position.',
             fields: ['HcmPositionWorkerAssignment.Worker = HcmWorker.RecId']
           },
           {
             from: 'HcmPositionHierarchy',
             to: 'HcmPosition',
             badge: 'declared FK',
-            note: 'Declared relation; relationship_type is Aggregation. Child position edge.',
+            note: 'The position that reports to another position.',
             fields: ['HcmPositionHierarchy.Position = HcmPosition.RecId']
           },
           {
             from: 'HcmPositionHierarchy',
             to: 'HcmPosition',
             badge: 'declared FK',
-            note: 'Declared relation; relationship_type is Association. Parent position edge — distinct from the Position edge.',
+            note: 'The position it reports to.',
             fields: ['HcmPositionHierarchy.ParentPosition = HcmPosition.RecId']
           },
           {
             from: 'HcmPositionHierarchy',
             to: 'HcmPositionHierarchyType',
             badge: 'declared FK',
-            note: 'Declared relation; relationship_type is Aggregation. Endpoint table only — no chip.',
+            note: 'The kind of hierarchy this reporting line belongs to.',
             fields: ['HcmPositionHierarchy.PositionHierarchyType = HcmPositionHierarchyType.RecId']
           },
           {
             from: 'HcmEmploymentEmployee',
             to: 'HcmEmployment',
             badge: 'declared FK',
-            note: 'Declared relation; relationship_type is Aggregation. Employee subtype, not a WorkerType value.',
+            note: 'Extra details when the employment is for an employee.',
             fields: ['HcmEmploymentEmployee.Employment = HcmEmployment.RecId']
           },
           {
             from: 'HcmEmploymentContractor',
             to: 'HcmEmployment',
             badge: 'declared FK',
-            note: 'Declared relation; relationship_type is Aggregation. Contractor subtype, not a WorkerType value.',
+            note: 'Extra details when the employment is for a contractor.',
             fields: ['HcmEmploymentContractor.Employment = HcmEmployment.RecId']
           },
           {
@@ -2531,70 +2531,70 @@ export const flows: Flow[] = [
             from: 'HcmOnboardProcessHeader',
             to: 'BusinessProcessHeader',
             badge: 'declared FK',
-            note: 'Declared relation; relationship_type is Composition. Endpoint table only — no chip.',
+            note: 'The checklist itself, shared by onboarding, offboarding and transitions. This table adds the HR part.',
             fields: ['HcmOnboardProcessHeader.ProcessHeader = BusinessProcessHeader.RecId']
           },
           {
             from: 'HcmOnboardProcessHeader',
             to: 'HcmEmployment',
             badge: 'declared FK',
-            note: 'Declared relation; relationship_type is Association.',
+            note: 'The employment the checklist was started for.',
             fields: ['HcmOnboardProcessHeader.Employment = HcmEmployment.RecId']
           },
           {
             from: 'HcmOnboardProcessHeader',
             to: 'HcmWorker',
             badge: 'declared FK',
-            note: 'Declared relation; relationship_type is Association.',
+            note: 'The worker the checklist was started for.',
             fields: ['HcmOnboardProcessHeader.OnboardedEmployee = HcmWorker.RecId']
           },
           {
             from: 'HcmOnboardProcessTask',
             to: 'HcmPosition',
             badge: 'declared FK',
-            note: 'Declared relation; relationship_type is Association.',
+            note: 'The position that must do the task, when the task is assigned to a position.',
             fields: ['HcmOnboardProcessTask.AssignedPosition = HcmPosition.RecId']
           },
           {
             from: 'HcmOnboardProcessTask',
             to: 'BusinessProcessTask',
             badge: 'declared FK',
-            note: 'Declared relation; relationship_type is Composition. Endpoint table only — no chip.',
+            note: 'The task itself, with its status and due date. This table adds the HR part.',
             fields: ['HcmOnboardProcessTask.Task = BusinessProcessTask.RecId']
           },
           {
             from: 'HcmOnboardLibraryTask',
             to: 'HcmPosition',
             badge: 'declared FK',
-            note: 'Declared relation; relationship_type is Association.',
+            note: 'The position that must do the task, when the task is assigned to a position.',
             fields: ['HcmOnboardLibraryTask.AssignedPosition = HcmPosition.RecId']
           },
           {
             from: 'HcmOnboardLibraryTask',
             to: 'BusinessProcessLibraryTask',
             badge: 'declared FK',
-            note: 'Declared relation; relationship_type is Composition. Endpoint table only — no chip.',
+            note: 'The reusable task in the library. This table adds the HR part.',
             fields: ['HcmOnboardLibraryTask.LibraryTask = BusinessProcessLibraryTask.RecId']
           },
           {
             from: 'HcmOnboardTemplateTask',
             to: 'HcmPosition',
             badge: 'declared FK',
-            note: 'Declared relation; relationship_type is Association.',
+            note: 'The position that must do the task, when the task is assigned to a position.',
             fields: ['HcmOnboardTemplateTask.AssignedPosition = HcmPosition.RecId']
           },
           {
             from: 'HcmOnboardTemplateTask',
             to: 'BusinessProcessTemplateTask',
             badge: 'declared FK',
-            note: 'Declared relation; relationship_type is Composition. Endpoint table only — no chip.',
+            note: 'The task in the checklist template. This table adds the HR part.',
             fields: ['HcmOnboardTemplateTask.TemplateTask = BusinessProcessTemplateTask.RecId']
           },
           {
             from: 'HcmOnboardTemplateAgentTasks',
             to: 'BusinessProcessTemplateHeader',
             badge: 'declared FK',
-            note: 'Declared relation; relationship_type is Composition. Endpoint table only — no chip.',
+            note: 'The checklist template these agent tasks belong to.',
             fields: ['HcmOnboardTemplateAgentTasks.TemplateHeader = BusinessProcessTemplateHeader.RecId']
           }
         ],
@@ -2634,7 +2634,7 @@ export const flows: Flow[] = [
             from: 'HRMCompEvent',
             to: 'HRMCompProcess',
             badge: 'declared FK',
-            note: 'Declared relation; relationship_type is Aggregation.',
+            note: 'The compensation process this event was created for.',
             fields: ['HRMCompEvent.ProcessId = HRMCompProcess.ProcessId']
           },
           {
@@ -2816,14 +2816,14 @@ export const flows: Flow[] = [
             from: 'HcmEmploymentTerm',
             to: 'HcmEmployment',
             badge: 'declared FK',
-            note: 'Declared relation; relationship_type is Aggregation.',
+            note: 'The employment these terms apply to.',
             fields: ['HcmEmploymentTerm.Employment = HcmEmployment.RecId']
           },
           {
             from: 'HcmEmploymentTerm',
             to: 'HcmAgreementTerm',
             badge: 'declared FK',
-            note: 'Declared relation; relationship_type is Aggregation. Endpoint table only — no chip.',
+            note: 'The agreement term that applies.',
             fields: ['HcmEmploymentTerm.AgreementTerm = HcmAgreementTerm.RecId']
           },
           {
