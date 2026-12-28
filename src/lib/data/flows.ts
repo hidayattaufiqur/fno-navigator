@@ -2439,7 +2439,7 @@ export const flows: Flow[] = [
             from: 'HcmWorker',
             to: 'DirPerson',
             badge: 'declared FK',
-            note: 'The worker as a person in the address book, with the name.',
+            note: 'The worker as a person in the address book.',
             fields: ['HcmWorker.Person = DirPerson.RecId']
           },
           {
@@ -2460,14 +2460,14 @@ export const flows: Flow[] = [
             from: 'HcmPositionHierarchy',
             to: 'HcmPosition',
             badge: 'declared FK',
-            note: 'The position that reports to another position.',
+            note: 'The position that reports to a parent position.',
             fields: ['HcmPositionHierarchy.Position = HcmPosition.RecId']
           },
           {
             from: 'HcmPositionHierarchy',
             to: 'HcmPosition',
             badge: 'declared FK',
-            note: 'The position it reports to.',
+            note: 'The parent position that this position reports to.',
             fields: ['HcmPositionHierarchy.ParentPosition = HcmPosition.RecId']
           },
           {
@@ -2552,7 +2552,7 @@ export const flows: Flow[] = [
             from: 'HcmOnboardProcessTask',
             to: 'HcmPosition',
             badge: 'declared FK',
-            note: 'The position that must do the task, when the task is assigned to a position.',
+            note: 'The position the task is assigned to, when it is assigned to a position.',
             fields: ['HcmOnboardProcessTask.AssignedPosition = HcmPosition.RecId']
           },
           {
@@ -2566,7 +2566,7 @@ export const flows: Flow[] = [
             from: 'HcmOnboardLibraryTask',
             to: 'HcmPosition',
             badge: 'declared FK',
-            note: 'The position that must do the task, when the task is assigned to a position.',
+            note: 'The position the task is assigned to, when it is assigned to a position.',
             fields: ['HcmOnboardLibraryTask.AssignedPosition = HcmPosition.RecId']
           },
           {
@@ -2580,7 +2580,7 @@ export const flows: Flow[] = [
             from: 'HcmOnboardTemplateTask',
             to: 'HcmPosition',
             badge: 'declared FK',
-            note: 'The position that must do the task, when the task is assigned to a position.',
+            note: 'The position the task is assigned to, when it is assigned to a position.',
             fields: ['HcmOnboardTemplateTask.AssignedPosition = HcmPosition.RecId']
           },
           {
