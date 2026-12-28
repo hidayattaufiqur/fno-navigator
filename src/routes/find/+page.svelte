@@ -211,6 +211,13 @@
     searchState = 'idle'
     searchError = ''
     popTable = null
+    showAll = false
+    // ?graph=1 wins over the stored preference and becomes it; without it the preference counts
+    if (sp.has('graph')) {
+      try { localStorage.setItem('graphEnabled', sp.get('graph') === '1' ? '1' : '0') } catch {}
+    }
+    graphOn = resolveGraphFlag()
+    replayQueue = hydrateFromParams(sp)
     selectSource(sp.get('from') ?? '')
     selectTarget(sp.get('to') ?? '')
     if (sourceTable && targetTable) handleFind()
@@ -227,14 +234,6 @@
     engineReady = Promise.all([loadCanonical(), loadGraph()]).then(() => {
       graphStatus = graphLoadState.status
     })
-    // M2: graph flag + URL hydration (Q12/Q15). ?graph=1 wins over localStorage
-    // and persists opt-in; absent param defers to stored preference.
-    const sp = new URLSearchParams(location.search)
-    if (sp.has('graph')) {
-      try { localStorage.setItem('graphEnabled', sp.get('graph') === '1' ? '1' : '0') } catch {}
-    }
-    graphOn = resolveGraphFlag()
-    replayQueue = hydrateFromParams(sp)
     return () => {
       left = true
       clearTimeout(autoRerunTimer)
@@ -1856,7 +1855,9 @@
     .finder-form .btn,
     .finder-form .seg button,
     .suggestions button,
-    .path-side .btn {
+    .path-side .btn,
+    .path-table-link,
+    .examples button {
       min-height: 44px;
     }
     .from {
@@ -1885,8 +1886,9 @@
       margin: 0 -8px;
       padding: 12px 6px;
     }
-    .path-table-link {
-      min-height: 32px;
+    summary {
+      min-height: 44px;
+      line-height: 44px;
     }
     .joins,
     .why,
