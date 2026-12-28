@@ -60,3 +60,6 @@ jobs:
 
       - name: Table links open a page that exists
         run: node tests/table-links.mjs
+
+      - name: Checked paths show and copy the right join
+        run: node tests/checked-path-joins.mjs

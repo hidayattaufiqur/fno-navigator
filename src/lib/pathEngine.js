@@ -445,16 +445,11 @@ function bridgeRisk(table, inEdge, outEdge) {
   const node = state.nodes.get(table)
   if (!node) return null
 
-  // The field we arrive on and the field we leave on, both expressed as the
-  // column ON THIS TABLE.
-  //
-  // Traversal direction is carried by `.to`: in a reversed hop `.to` is the
-  // PARENT, so arriving there means the join column is `parentField`. Getting
-  // this backwards reads the neighbour's column instead of ours and the hazard
-  // silently never fires (measured: the Currency check read `CurrencyCode` on
-  // one side and `Currency.CurrencyCode` on the other, so they compared unequal).
-  const arrivedOn = inEdge.to === table ? inEdge.parentField : inEdge.childField
-  const leftOn = outEdge.to === table ? outEdge.childField : outEdge.parentField
+  // Both fields are the column ON THIS TABLE. `.to` is the table a hop arrives at, never the
+  // side that holds the key, so it cannot tell which column is ours.
+  const fieldHere = (edge) => (edge.child === table ? edge.childField : edge.parentField)
+  const arrivedOn = fieldHere(inEdge)
+  const leftOn = fieldHere(outEdge)
 
   const a = String(arrivedOn ?? '').toLowerCase()
   const b = String(leftOn ?? '').toLowerCase()
@@ -637,7 +632,7 @@ function makeRanker(rankBy) {
  * @param {{
  *   maxHops?: number, maxResults?: number, minTier?: 'A'|'B'|'C'|'D',
  *   rankBy?: 'evidence'|'canonical', scope?: Set<string>|null,
- *   canonicalChains?: string[][]|null
+ *   canonicalChains?: string[][]|null, canonicalJoins?: string[]|null
  * }} [opts]
  * @returns {{
  *   results: PathResult[], shortest: number|null, truncated: boolean,
@@ -647,7 +642,7 @@ function makeRanker(rankBy) {
 export function findPaths(
   source,
   target,
-  { maxHops = 4, maxResults = 50, minTier = 'D', rankBy = 'canonical', scope = null, canonicalChains = null } = {}
+  { maxHops = 4, maxResults = 50, minTier = 'D', rankBy = 'canonical', scope = null, canonicalChains = null, canonicalJoins = null } = {}
 ) {
   const empty = {
     results: [],
@@ -821,19 +816,13 @@ export function findPaths(
     canonical = chain
     const key = chain.join('>')
     const hit = byKey.get(key)
-    if (hit) {
-      hit.canonical = true
-      const at = ranked.indexOf(hit)
-      if (at > 0) {
-        ranked.splice(at, 1)
-        ranked.unshift(hit)
-      }
-    } else {
-      const rebuilt = rebuildChain(chain)
-      if (rebuilt) {
-        rebuilt.canonical = true
-        ranked.unshift(rebuilt)
-      }
+    // Two tables can declare several relations. The arbitrated chain names the one it means,
+    // because the ranking keeps the variant with a bridge risk or a better index.
+    const pinned = canonicalJoins ? rebuildChain(chain, canonicalJoins) : (hit ?? rebuildChain(chain))
+    if (pinned) {
+      pinned.canonical = true
+      if (hit) ranked.splice(ranked.indexOf(hit), 1)
+      ranked.unshift(pinned)
     }
     break
   }
@@ -863,16 +852,17 @@ export function findPaths(
  * rather than partially rendered, because a canonical path with an invented hop
  * is exactly the failure this project has hit twice.
  * @param {string[]} chain
+ * @param {string[]} [joins] the relation to use for each hop, as `Child.Field → Parent.Field`
  * @returns {PathResult|null}
  */
-function rebuildChain(chain) {
+function rebuildChain(chain, joins = []) {
   const steps = [{ table: chain[0], via: '', tier: /** @type {string|null} */ (null), edge: /** @type {GEdge|null} */ (null) }]
   const tiers = []
   let cost = 0
   for (let i = 0; i < chain.length - 1; i++) {
     const from = chain[i]
     const to = chain[i + 1]
-    const edge = (state.out.get(from) ?? []).find((e) => e.to === to)
+    const edge = (state.out.get(from) ?? []).find((e) => e.to === to && (!joins[i] || viaOf(e) === joins[i]))
     if (!edge) return null
     steps.push({ table: to, via: viaOf(edge), tier: edge.tier, edge })
     tiers.push(edge.tier)
@@ -913,16 +903,11 @@ export function xppFor(steps) {
   for (let i = 1; i < steps.length; i++) {
     const e = steps[i].edge
     if (!e) return ''
-    // @ts-ignore - e is narrowed non-null above
-    // Orient the constraint in traversal direction: the table we arrived at is
-    // the join target, the previous table is what it joins back to.
-    const arrivedAt = steps[i].table
-    const joinChild = arrivedAt === e.child ? e.child : e.parent
-    const joinParent = arrivedAt === e.child ? e.parent : e.child
-    const childField = arrivedAt === e.child ? e.childField : e.parentField
-    const parentField = arrivedAt === e.child ? e.parentField : e.childField
-    lines.push(`    join ${joinParent}`)
-    lines.push(`        where ${joinChild}.${childField} == ${joinParent}.${parentField}`)
+    const table = steps[i].table
+    const previous = steps[i - 1].table
+    const [field, previousField] = table === e.child ? [e.childField, e.parentField] : [e.parentField, e.childField]
+    lines.push(`    join ${table}`)
+    lines.push(`        where ${table}.${field} == ${previous}.${previousField}`)
   }
   // X++ requires a statement terminator.
   return lines.join('\n') + ';'

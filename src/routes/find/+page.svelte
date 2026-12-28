@@ -69,6 +69,7 @@
   // source|target -> arbitrated canonical chain. Loaded from the fixture file so
   // the pins are data, not code.
   let canonicalMap = new Map()
+  let canonicalJoins = new Map()
   let canonicalWhy = new Map()
   let canonicalReady = false
 
@@ -135,9 +136,11 @@
       const data = await res.json()
       const m = new Map()
       const w = new Map()
+      const j = new Map()
       for (const p of data.pairs ?? []) {
         m.set(p.source + '|' + p.target, p.canonical)
         w.set(p.source + '|' + p.target, p.why ?? '')
+        if (p.joins) j.set(p.source + '|' + p.target, p.joins)
         // A canonical relation is the same fact in both directions. Developers
         // trace line→header as often as header→line, and a relation that only
         // pins top-down is invisible to half the queries that need it. Measured
@@ -148,10 +151,12 @@
         if (!m.has(revKey)) {
           m.set(revKey, reversed)
           w.set(revKey, p.why ?? '')
+          if (p.joins) j.set(revKey, [...p.joins].reverse())
         }
       }
       canonicalMap = m
       canonicalWhy = w
+      canonicalJoins = j
       canonicalReady = true
     } catch {
       // Absent fixture file is not an error: the site still works, just without
@@ -691,6 +696,7 @@
         canonicalChains: canonicalMap.has(sourceTable + '|' + targetTable)
           ? [canonicalMap.get(sourceTable + '|' + targetTable)]
           : null,
+        canonicalJoins: canonicalJoins.get(sourceTable + '|' + targetTable),
       })
       results = r.results
       shortest = r.shortest
