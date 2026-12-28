@@ -57,3 +57,6 @@ jobs:
 
       - name: Problem search answers real questions
         run: node tests/problem-search.mjs
+
+      - name: Table links open a page that exists
+        run: node tests/table-links.mjs

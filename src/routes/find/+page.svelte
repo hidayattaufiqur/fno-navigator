@@ -3,6 +3,7 @@
   import { page } from '$app/stores'
   import { tableDefs, flows } from '$lib/data/flows'
   import { canonicalModule, missingTableIssueUrl } from '$lib/utils'
+  import { tableHref } from '$lib/tablePages'
   import { findState } from '$lib/stores/findState'
   import { fkLoadState, fkLoadError, loadFkMap, getAllFkTableNames } from '$lib/stores/fkMap'
   import { specificityLoadState, specificityLoadError, loadSpecificity } from '$lib/stores/specificity'
@@ -382,7 +383,7 @@
   }
   function gotoTable(t) {
     closePop()
-    goto(`/tables/${t}?graph=1`)
+    goto(`${tableHref(t)}?graph=1`)
   }
 
   /** Structured FK edges touching t, both directions (child→t and t→parent). */
@@ -1194,7 +1195,7 @@
               {#if i > 0}
                 <span class="path-arrow">→</span>
               {/if}
-              <a href="/tables/{table}" class="path-table-link">{table}</a>
+              <a href={tableHref(table)} class="path-table-link">{table}</a>
             {/each}
             <span class="canonical-badge">{c.hops} hop{c.hops !== 1 ? 's' : ''}</span>
             <span
@@ -1264,7 +1265,7 @@
                 {canonicalModule(tableDefs[popTable]?.module) ?? 'Unknown'}
               </span>
               <div class="pop-actions">
-                <button class="pop-goto" on:click={() => gotoTable(popTable)}>Goto →</button>
+                <button class="pop-goto" on:click={() => gotoTable(popTable)} disabled={!tableHref(popTable)}>Goto →</button>
                 <button class="pop-expand" on:click={doExpand} disabled={pendingCount(popTable) === 0}>
                   Expand (+{pendingCount(popTable)})
                 </button>
@@ -1296,7 +1297,7 @@
                   {#if stepIndex > 0}
                     <span class="path-arrow">→</span>
                   {/if}
-                  <a href="/tables/{step.table}" class="path-table-link"
+                  <a href={tableHref(step.table)} class="path-table-link"
                     class:path-source={stepIndex === 0}
                     class:path-target={stepIndex === result.steps.length - 1}
                   >{step.table}</a>

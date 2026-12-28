@@ -5,6 +5,7 @@
   import { afterNavigate, goto } from '$app/navigation'
   import { flows, allTableNames, tableDefs } from '$lib/data/flows'
   import { problemSearch } from '$lib/problemSearch'
+  import { tableHref } from '$lib/tablePages'
 
   let search = ''
   let searchInput
@@ -97,7 +98,7 @@
       : stageHits.length
         ? `/flow/${stageHits[0].flow.id}/${stageHits[0].stage.id}`
         : tableHits.length
-          ? `/tables/${tableHits[0]}`
+          ? tableHref(tableHits[0])
           : problemHits.length
             ? problemHref(problemHits[0])
             : null
@@ -217,7 +218,7 @@
           <div class="flow-group">
             <div class="flow-group-label">Tables</div>
             {#each tableHits.slice(0, TABLE_LIMIT) as name}
-              <a href="/tables/{name}">
+              <a href={tableHref(name)}>
                 <span class="flow-list-dot"></span>
                 <div class="flow-list-text">
                   <span>{name}</span>

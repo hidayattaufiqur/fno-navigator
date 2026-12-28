@@ -1,6 +1,7 @@
 <script>
   import { flows, tableDefs, allTableNames } from '$lib/data/flows'
   import { canonicalModule, missingTableIssueUrl } from '$lib/utils'
+  import { tableHref } from '$lib/tablePages'
   import { page } from '$app/stores'
 
   // Build a lookup: tableName → [{flowId, flowTitle, stageId, stageTitle}]
@@ -115,7 +116,7 @@
         {@const reason = matchReason(tableName, searchQuery.trim().toLowerCase())}
         <div class="table-result-group">
           <div class="table-result-header">
-            <a href="/tables/{tableName}" class="table-name">{tableName}</a>
+            <a href={tableHref(tableName)} class="table-name">{tableName}</a>
             {#if tableDef}
               {@const mod = canonicalModule(tableDef.module)}
               {#if mod}
@@ -167,7 +168,7 @@
       {#each filteredTables as tableName}
         {@const tableDef = tableDefs[tableName]}
         {@const usages = tableUsageIndex[tableName] ?? []}
-        <a href="/tables/{tableName}" class="table-browse-item">
+        <a href={tableHref(tableName)} class="table-browse-item">
           <span class="table-name-sm">{tableName}</span>
           {#if tableDef}
             <span class="mini">{tableDef.description}</span>

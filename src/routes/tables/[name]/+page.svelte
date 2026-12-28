@@ -4,6 +4,7 @@
   import Pager from '$lib/components/Pager.svelte'
   import SectionToggle from '$lib/components/SectionToggle.svelte'
   import { canonicalModule } from '$lib/utils'
+  import { tableHref } from '$lib/tablePages'
   import { flows, tableDefs } from '$lib/data/flows'
   import { fkLoadState, loadFkMap, getSchemaEdgesForTable } from '$lib/stores/fkMap'
   import { getSpecificityMap, loadSpecificity } from '$lib/stores/specificity'
@@ -24,12 +25,6 @@
     ...Object.keys(tableDefs),
     ...flows.flatMap((flow) => flow.stages.flatMap((stage) => stage.tables)),
   ])
-
-  // fkTarget is 'Table' or 'Table.Field'; only tables with a page can be opened
-  function linkedPage(fkTarget) {
-    const table = fkTarget.split('.')[0]
-    return knownTables.has(table) ? `/tables/${table}` : null
-  }
 
   // ── Schema FK enrichment (loaded lazily, non-blocking) ─────────────────────
   onMount(() => { loadFkMap(); loadSpecificity() })
@@ -246,7 +241,7 @@
   }
   function onSigmaNodeClick(e) {
     const t = e?.table ?? e?.node ?? e
-    if (t && t !== data.name) goto('/tables/' + t)
+    if (t && t !== data.name && tableHref(t)) goto(tableHref(t))
   }
 
   // ── Split by direction ─────────────────────────────────────────────────────
@@ -440,10 +435,8 @@
               <td class="field-name" data-label="Field">{field.name}</td>
               <td class="field-type" data-label="Type">{field.type}</td>
               <td class="field-fk" data-label="FK / Reference">
-                {#if field.fkTarget && linkedPage(field.fkTarget)}
-                  <a href={linkedPage(field.fkTarget)}>{field.fkTarget}</a>
-                {:else if field.fkTarget}
-                  {field.fkTarget}
+                {#if field.fkTarget}
+                  <a href={tableHref(field.fkTarget)}>{field.fkTarget}</a>
                 {:else}
                   <span class="mini">—</span>
                 {/if}
@@ -654,9 +647,9 @@
         <div class="inline-relations">
           {#each shownOutgoing as rel}
             <div class="inline-rel">
-              <a href="/tables/{rel.from}" class="rel-from self">{rel.from}</a>
+              <a href={tableHref(rel.from)} class="rel-from self">{rel.from}</a>
               <span class="rel-arrow">→</span>
-              <a href="/tables/{rel.to}" class="rel-to">{rel.to}</a>
+              <a href={tableHref(rel.to)} class="rel-to">{rel.to}</a>
               {#if rel.fields?.length}
                 <code class="rel-fields">{rel.fields.join(', ')}</code>
               {/if}
@@ -683,9 +676,9 @@
         <div class="inline-relations">
           {#each shownIncoming as rel}
             <div class="inline-rel">
-              <a href="/tables/{rel.from}" class="rel-from">{rel.from}</a>
+              <a href={tableHref(rel.from)} class="rel-from">{rel.from}</a>
               <span class="rel-arrow">→</span>
-              <a href="/tables/{rel.to}" class="rel-to self">{rel.to}</a>
+              <a href={tableHref(rel.to)} class="rel-to self">{rel.to}</a>
               {#if rel.fields?.length}
                 <code class="rel-fields">{rel.fields.join(', ')}</code>
               {/if}
@@ -723,9 +716,9 @@
         <div class="inline-relations">
           {#each shownSchemaOutgoing as rel}
             <div class="inline-rel schema-rel">
-              <a href="/tables/{rel.from}" class="rel-from self">{rel.from}</a>
+              <a href={tableHref(rel.from)} class="rel-from self">{rel.from}</a>
               <span class="rel-arrow">→</span>
-              <a href="/tables/{rel.to}" class="rel-to">{rel.to}</a>
+              <a href={tableHref(rel.to)} class="rel-to">{rel.to}</a>
               {#if rel.fields?.length}
                 <code class="rel-fields">{rel.fields[0]}</code>
               {/if}
@@ -751,9 +744,9 @@
         <div class="inline-relations">
           {#each shownSchemaIncoming as rel}
             <div class="inline-rel schema-rel">
-              <a href="/tables/{rel.from}" class="rel-from">{rel.from}</a>
+              <a href={tableHref(rel.from)} class="rel-from">{rel.from}</a>
               <span class="rel-arrow">→</span>
-              <a href="/tables/{rel.to}" class="rel-to self">{rel.to}</a>
+              <a href={tableHref(rel.to)} class="rel-to self">{rel.to}</a>
               {#if rel.fields?.length}
                 <code class="rel-fields">{rel.fields[0]}</code>
               {/if}
