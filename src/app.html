@@ -2,7 +2,9 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
-    <link rel="icon" href="%sveltekit.assets%/favicon.png" type="image/png" />
+    <link rel="icon" href="%sveltekit.assets%/favicon.png" type="image/png" sizes="192x192" />
+    <link rel="icon" href="%sveltekit.assets%/favicon.svg" type="image/svg+xml" sizes="any" />
+    <link rel="apple-touch-icon" href="%sveltekit.assets%/favicon.png" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <!-- Critical styles before any JS or external CSS loads -->
     <style>
@@ -24,14 +26,18 @@
       html.light #splash { background: #ffffff; }
       #splash.out { opacity: 0; pointer-events: none; }
 
-      .splash-dot {
-        width: 10px;
-        height: 10px;
-        border-radius: 50%;
-        background: #2f86eb;
+      .splash-mark {
+        width: 56px;
+        fill: none;
+        stroke: #eceef0;
+        stroke-width: 7;
+        stroke-linecap: round;
         animation: sp 1.2s ease-in-out infinite;
       }
-      html.light .splash-dot { background: #2f86eb; }
+      html.light .splash-mark { stroke: #14171a; }
+      .splash-mark .crossing { stroke: #2f86eb; }
+      .splash-mark circle { fill: #101214; stroke-width: 5; }
+      html.light .splash-mark circle { fill: #ffffff; }
 
       .splash-label {
         font-family: system-ui, 'Segoe UI', sans-serif;
@@ -42,8 +48,8 @@
       }
 
       @keyframes sp {
-        0%, 100% { opacity: 0.3; transform: scale(0.75); }
-        50%       { opacity: 1;   transform: scale(1);    }
+        0%, 100% { opacity: 0.4; }
+        50%      { opacity: 1; }
       }
     </style>
     <!-- Prevent theme flash: apply stored preference before first paint -->
@@ -60,7 +66,11 @@
   </head>
   <body data-sveltekit-preload-data="hover">
     <div id="splash">
-      <div class="splash-dot"></div>
+      <svg class="splash-mark" viewBox="8 6 48 52" aria-hidden="true">
+        <path class="crossing" d="M13 35H51" />
+        <path d="M29 53V21C29 14.5 32.5 11 39 11H45" />
+        <circle cx="29" cy="35" r="7.5" />
+      </svg>
       <span class="splash-label">FnO Navigator</span>
     </div>
     <div style="display: contents">%sveltekit.body%</div>
