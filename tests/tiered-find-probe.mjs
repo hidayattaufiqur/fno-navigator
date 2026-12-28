@@ -62,7 +62,7 @@ if (await copyBtn.count()) {
 const notice = (await p.locator('.graph-notice').innerText()).replace(/\n+/g, ' ')
 gate('provenance names the six flows', /six core/i.test(notice), notice.slice(0, 80))
 const controls = await p.locator('.sort-btn').allInnerTexts()
-gate('tier + rank controls present', controls.length >= 6, JSON.stringify(controls))
+gate('both rankings offered', controls.length === 2, JSON.stringify(controls))
 
 gate('zero page errors', errs.length === 0, errs.slice(0, 2).join(' | '))
 

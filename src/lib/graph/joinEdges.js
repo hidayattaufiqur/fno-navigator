@@ -4,7 +4,8 @@
  * give it a direction only when something proves it.
  */
 
-const FIELD_PAIR = /^([^.]+)\.(\S+) → ([^.]+)\.(\S+)$/
+// a documented pair may end in a remark: `A.X → B.Y (after posting)`
+const FIELD_PAIR = /^([^.]+)\.(\S+) [→=] ([^.]+)\.(\S+)(?: \(.*\))?$/
 
 const isRecId = (field) => field.toLowerCase() === 'recid'
 
@@ -36,7 +37,8 @@ export function joinEdges(relations, isDocumentedFk) {
 
   for (const rel of drawable.filter((r) => r.source === 'schema')) {
     const key = pairKey(rel)
-    if (!schema.has(key)) schema.set(key, { rel, joins: new Map() })
+    if (!schema.has(key)) schema.set(key, { rel, joins: new Map(), badges: new Set() })
+    if (rel.badge) schema.get(key).badges.add(rel.badge)
     for (const join of (rel.fields ?? []).map(parseJoin)) {
       if (join && !schema.get(key).joins.has(joinKey(join))) schema.get(key).joins.set(joinKey(join), join)
     }
@@ -52,7 +54,7 @@ export function joinEdges(relations, isDocumentedFk) {
     schema.delete(pairKey(edge))
   }
 
-  const joined = [...schema.values()].map(({ rel, joins }) => {
+  const joined = [...schema.values()].map(({ rel, joins, badges }) => {
     const holders = new Set()
     for (const [a, aField, b, bField] of joins.values()) {
       if (isDocumentedFk(a, aField, b) || (isRecId(bField) && !isRecId(aField))) holders.add(a)
@@ -61,8 +63,19 @@ export function joinEdges(relations, isDocumentedFk) {
     const directed = holders.size === 1
     const from = directed ? [...holders][0] : rel.from
     const to = from === rel.from ? rel.to : rel.from
-    return { ...rel, from, to, fields: [...joins.values()].map((join) => joinLabel(join, from, directed ? '→' : '=')), directed }
+    return { ...rel, badge: [...badges].join('; '), from, to, fields: [...joins.values()].map((join) => joinLabel(join, from, directed ? '→' : '=')), directed }
   })
 
   return [...documented.values(), ...joined]
+}
+
+/**
+ * The joins that only the FK dataset knows, each listed once. A field pair that a documented relation
+ * already has is left out.
+ */
+export function schemaOnlyJoins(schemaEdges, documented, isDocumentedFk) {
+  const known = new Set(documented.flatMap((rel) => rel.fields ?? []).map(parseJoin).filter(Boolean).map(joinKey))
+  return joinEdges(schemaEdges, isDocumentedFk)
+    .map((edge) => ({ ...edge, fields: edge.fields.filter((text) => !known.has(joinKey(parseJoin(text)))) }))
+    .filter((edge) => edge.fields.length)
 }

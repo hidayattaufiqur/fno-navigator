@@ -45,7 +45,7 @@ const bridgeFlags = await p.locator('.bridge-flag').allInnerTexts()
 // which specific table tops the list depends on rank and hop budget.
 gate(
   'cartesian bridge warning renders',
-  bridgeFlags.some((t) => /⚠\s*(CashDisc|Currency|CustTable|InventDim|UnitOfMeasure)/.test(t)),
+  bridgeFlags.some((t) => /^(CashDisc|Currency|CustTable|InventDim|UnitOfMeasure)/.test(t)),
   JSON.stringify([...new Set(bridgeFlags)].slice(0, 4))
 )
 

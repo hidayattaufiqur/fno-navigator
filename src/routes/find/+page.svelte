@@ -10,9 +10,10 @@
   import { findPaths as findPathsLegacy } from '$lib/pathfinder'
   import { loadGraph, findPaths as findPathsTiered, setFlowCohorts, setFlowStages, graphLoadState } from '$lib/pathEngine'
   import { TOOLTIP_COPY, LEGEND_GROUPS } from '$lib/findLegendCopy'
-  import { goto } from '$app/navigation'
+  import { afterNavigate, goto } from '$app/navigation'
   // ── M2 graph pane (TDD §4.1) ─────────────────────────────────────────────
   import ForceGraph3D from '$lib/components/ForceGraph3D.svelte'
+  import CodeName from '$lib/components/CodeName.svelte'
   import ScrollTop from '$lib/components/ScrollTop.svelte'
   import { selectSlice, mergeStructuredEdges } from '$lib/graph/selectSlice'
   import { getForwardMap, getReverseMap } from '$lib/stores/fkMap'
@@ -21,6 +22,8 @@
     graphState,
     CANONICAL_MODULES,
     requestExpand,
+    NODE_CAP,
+    resetGraph,
     setShowPlumbing,
     toggleModule,
     setAllModules,
@@ -30,6 +33,7 @@
 
   // ── Bind store fields to local vars for template convenience ───────────────
 
+  const DEFAULT_HOPS = 3
   let sourceInput = $findState.sourceInput
   let targetInput = $findState.targetInput
   let sourceTable = $findState.sourceTable
@@ -182,45 +186,47 @@
       if (copiedKey === result.key) copiedKey = ''
     }, 2000)
   }
-  // Results are NOT restored from the store.
-  //
-  // The store is module-level so it survives navigation, which is what keeps the
-  // form fields filled in on back-navigation. Restoring the RESULT SET is a
-  // different matter: those objects carry `steps[].edge` references into the
-  // loaded graph, and on a fresh mount the graph has not loaded yet. The render
-  // then hits a step with no table name, `roleOf`/`isPlumbingTable` throw, the
-  // component dies mid-render, and the browser shows the PREVIOUS route's DOM
-  // while the URL says /find — the page looks frozen on the table you came from.
-  //
-  // So: inputs persist, results do not. A back-navigation re-runs the search from
-  // the persisted inputs, which is also what a user expects.
   let pathResults = []
   let searchState = 'idle'
-  let searchError = $findState.searchError
-  let truncated = $findState.truncated
-  let shortestHops = $findState.shortestHops
-  let missing = $findState.missing
+  let searchError = ''
+  let truncated = false
+  let shortestHops = null
+  let missing = []
+  // The pair the shown results belong to; the inputs may already say something else
+  let searched = { from: '', to: '' }
+  const FIRST_PATHS = 10
+  let showAll = false
 
-  // Sync local vars back to store on any change
-  // Persist inputs only (see the note on pathResults above).
-  $: findState.set({
-    sourceInput,
-    targetInput,
-    sourceTable,
-    targetTable,
-    maxHops,
-    sortMode,
-    pathResults: [],
-    searchState,
-    searchError,
-    truncated,
-    shortestHops,
-    missing,
+  $: findState.set({ sourceInput, targetInput, sourceTable, targetTable, maxHops, sortMode })
+
+  // ── Which search to show ───────────────────────────────────────────────────
+
+  // Tables in the address come first (?from=X&to=Y). Without them, coming from
+  // another page brings the last search back, and opening /find from /find clears it.
+  afterNavigate(({ from: cameFrom }) => {
+    const sp = new URLSearchParams(location.search)
+    searchRun++
+    clearTimeout(autoRerunTimer)
+    pathResults = []
+    searchState = 'idle'
+    searchError = ''
+    popTable = null
+    showAll = false
+    // ?graph=1 wins over the stored preference and becomes it; without it the preference counts
+    if (sp.has('graph')) {
+      try { localStorage.setItem('graphEnabled', sp.get('graph') === '1' ? '1' : '0') } catch {}
+    }
+    graphOn = resolveGraphFlag()
+    replayQueue = hydrateFromParams(sp)
+    const tablesGiven = sp.has('from') || sp.has('to')
+    if (tablesGiven || cameFrom?.route.id === '/find') {
+      selectSource(sp.get('from') ?? '')
+      selectTarget(sp.get('to') ?? '')
+      if (!tablesGiven) maxHops = DEFAULT_HOPS
+    }
+    if (sourceTable && targetTable) handleFind()
   })
 
-  // ── Deep links (?from=X&to=Y) ──────────────────────────────────────────────
-
-  // Reads ?from=&to= on first load and kicks off a search if both are valid.
   onMount(() => {
     // Cohorts first (so the story profile has its stage adjacency), then the
     // artifact. A 404 is a normal state for a public clone, not an error.
@@ -231,33 +237,10 @@
     engineReady = Promise.all([loadCanonical(), loadGraph()]).then(() => {
       graphStatus = graphLoadState.status
     })
-    const from = $page.url.searchParams.get('from')
-    const to = $page.url.searchParams.get('to')
-    if (from && to) {
-      sourceTable = from
-      sourceInput = from
-      targetTable = to
-      targetInput = to
-      handleFind()
-    } else if (from) {
-      sourceTable = from
-      sourceInput = from
-    } else if (to) {
-      targetTable = to
-      targetInput = to
-    } else if (sourceTable && targetTable) {
-      // Back-navigation: the store kept the inputs but not the results, so
-      // re-run rather than showing an empty page with filled fields.
-      handleFind()
+    return () => {
+      left = true
+      clearTimeout(autoRerunTimer)
     }
-    // M2: graph flag + URL hydration (Q12/Q15). ?graph=1 wins over localStorage
-    // and persists opt-in; absent param defers to stored preference.
-    const sp = new URLSearchParams(location.search)
-    if (sp.has('graph')) {
-      try { localStorage.setItem('graphEnabled', sp.get('graph') === '1' ? '1' : '0') } catch {}
-    }
-    graphOn = resolveGraphFlag()
-    replayQueue = hydrateFromParams(sp)
   })
 
   // ── Graph pane state (M2) ─────────────────────────────────────────────────
@@ -311,11 +294,17 @@
     }))
   }
 
+  $: visiblePaths = showAll ? pathResults : pathResults.slice(0, FIRST_PATHS)
+
   $: slice =
     searchState === 'done' && pathResults.length > 0
-      ? selectSlice(toLegacyShape(pathResults), { cap: 40, specMap: getSpecificityMap() })
+      ? selectSlice(toLegacyShape(visiblePaths), { cap: 40, specMap: getSpecificityMap() })
       : null
-  $: if (slice) liveNodes = new Set(slice.nodes)
+  $: if (slice) startGraph(slice)
+  function startGraph({ nodes }) {
+    liveNodes = new Set(nodes)
+    resetGraph()
+  }
 
   $: metaMap = buildMeta(pathResults)
   function buildMeta(results) {
@@ -340,19 +329,33 @@
     const sp = new URLSearchParams(location.search)
     if (!graphOn) {
       ;['graph', 'expand', 'modules'].forEach((k) => sp.delete(k))
-      history.replaceState(null, '', `${location.pathname}?${sp.toString()}`)
+      history.replaceState(history.state, '', `${location.pathname}?${sp.toString()}`)
       return
     }
     sp.set('graph', '1')
     // NOTE: read $graphState directly, NOT the $: derived graphStateSnap —
     // deriveds flush AFTER the sync click handler, so reading them here would
-    // serialize the PRE-toggle visibleModules/expandedSet (2e6abc5 family).
+    // serialize the PRE-toggle visibleModules/expandedBatches (2e6abc5 family).
     const snap = $graphState
-    const ex = [...snap.expandedSet]
+    const ex = [...new Set(snap.expandedBatches.map((b) => b.table))]
     ex.length ? sp.set('expand', ex.join(',')) : sp.delete('expand')
     const mods = snap.visibleModules
     mods.length && mods.length < CANONICAL_MODULES.length ? sp.set('modules', mods.join(',')) : sp.delete('modules')
-    history.replaceState(null, '', `${location.pathname}?${sp.toString()}`)
+    history.replaceState(history.state, '', `${location.pathname}?${sp.toString()}`)
+  }
+
+  /** Keep the address in step with the form, so a search can be shared or reloaded. */
+  function syncPairUrl(from, to) {
+    const sp = new URLSearchParams(location.search)
+    from ? sp.set('from', from) : sp.delete('from')
+    to ? sp.set('to', to) : sp.delete('to')
+    sp.delete('expand')
+    history.replaceState(history.state, '', `${location.pathname}?${sp.toString()}`)
+  }
+
+  function showAllPaths() {
+    showAll = true
+    syncPairUrl(searched.from, searched.to)
   }
 
   function enableGraph() {
@@ -395,26 +398,19 @@
     return out
   }
 
-  function pendingCount(t) {
-    const seen = new Set(liveNodes)
-    let n = 0
-    for (const e of structuredNeighbours(t)) {
-      const other = e.from === t ? e.to : e.from
-      if (!seen.has(other)) n += 1
-    }
-    return n
+  function newNeighbours(t) {
+    const others = new Set(structuredNeighbours(t).map((e) => (e.from === t ? e.to : e.from)))
+    return [...others].filter((x) => !liveNodes.has(x)).slice(0, NODE_CAP - liveNodes.size)
   }
 
   function doExpand() {
     const t = popTable
     if (!t || !sigmaApi) return closePop()
-    const cands = [...new Set(structuredNeighbours(t).map((e) => (e.from === t ? e.to : e.from)))].filter(
-      (x) => !liveNodes.has(x),
-    )
+    const cands = newNeighbours(t)
     const { accepted } = requestExpand(t, cands) // NODE_CAP enforced inside (ceiling 120)
     if (accepted.length === 0) return closePop()
     const acc = new Set(accepted)
-    accepted.forEach((x) => liveNodes.add(x))
+    liveNodes = new Set([...liveNodes, ...accepted])
     const edges = mergeStructuredEdges(
       structuredNeighbours(t).filter((e) => acc.has(e.from) || acc.has(e.to)),
       getSpecificityMap(),
@@ -428,15 +424,15 @@
   async function replayFromUrl() {
     if (replaying || !sigmaApi || !slice) return
     replaying = true
+    const start = slice
     for (const t of replayQueue) {
-      if (liveNodes.has(t) || !getForwardMap()) continue
-      const cands = [...new Set(structuredNeighbours(t).map((e) => (e.from === t ? e.to : e.from)))].filter(
-        (x) => !liveNodes.has(x),
-      )
+      if (left || !sigmaApi || slice !== start) break
+      if (!getForwardMap()) continue
+      const cands = newNeighbours(t)
       const { accepted } = requestExpand(t, cands)
       if (accepted.length) {
         const acc = new Set(accepted)
-        accepted.forEach((x) => liveNodes.add(x))
+        liveNodes = new Set([...liveNodes, ...accepted])
         const edges = mergeStructuredEdges(
           structuredNeighbours(t).filter((e) => acc.has(e.from) || acc.has(e.to)),
           getSpecificityMap(),
@@ -447,6 +443,7 @@
     }
     replayQueue = []
     replaying = false
+    if (!left && slice === start) syncGraphUrl()
   }
   $: if (sigmaApi && graphOn && slice && replayQueue.length > 0 && !replaying) replayFromUrl()
 
@@ -463,18 +460,19 @@
   let sourceSuggestions = []
   // @type {string[]}
   let targetSuggestions = []
+  let activeSuggestion = 0
 
   // Rebuilt once FK map loads; empty until then
   $: allKnownTables = $fkLoadState === 'ready' ? getAllFkTableNames() : []
 
   // Returns up to 12 matches, ranking exact prefix matches above substring matches.
-  // @param {string} query @param {string} selected
-  function getSuggestions(query, selected) {
+  // @param {string} query @param {string} selected @param {string[]} known
+  function getSuggestions(query, selected, known) {
     const q = query.trim().toLowerCase()
     if (q.length < 2 || query === selected) return []
     const prefixMatches = []
     const substringMatches = []
-    for (const tableName of allKnownTables) {
+    for (const tableName of known) {
       const lower = tableName.toLowerCase()
       if (lower === q) return [tableName]
       if (lower.startsWith(q)) prefixMatches.push(tableName)
@@ -484,8 +482,8 @@
     return [...prefixMatches, ...substringMatches].slice(0, 12)
   }
 
-  $: sourceSuggestions = getSuggestions(sourceInput, sourceTable)
-  $: targetSuggestions = getSuggestions(targetInput, targetTable)
+  $: sourceSuggestions = getSuggestions(sourceInput, sourceTable, allKnownTables)
+  $: targetSuggestions = getSuggestions(targetInput, targetTable, allKnownTables)
 
   // A typed name that exactly matches a known table is a valid selection even if the
   // user never opened the dropdown. Without this, typing both names and pressing Find
@@ -496,6 +494,35 @@
     const typed = input.trim().toLowerCase()
     if (!typed) return ''
     return allKnownTables.find((name) => name.toLowerCase() === typed) ?? ''
+  }
+
+  const EXAMPLES = [
+    ['SalesLine', 'CustTrans'],
+    ['PurchTable', 'VendTrans'],
+    ['ProdTable', 'InventTrans'],
+    ['MainAccount', 'LedgerJournalTrans'],
+  ]
+
+  function tryExample([from, to]) {
+    selectSource(from)
+    selectTarget(to)
+    handleFind()
+  }
+
+  /**
+   * The two sides of a join, in the order the tables stand on the page.
+   * @param {string} via `Child.field → Parent.field` @param {string} previous
+   */
+  function joinSides(via, previous) {
+    const sides = via.split(' → ').map((side) => side.split('.'))
+    if (sides.length !== 2 || sides.some((side) => side.length !== 2)) return null
+    return sides[0][0] === previous ? sides : sides.reverse()
+  }
+
+  /** The reason behind a pinned chain, without the marks for its reviewers. */
+  function plainWhy(why = '') {
+    const text = why.replace(/^Reverse of [^:]+: /, '').replace(/^ARBITRATED[^:]*: /, '')
+    return text.charAt(0).toUpperCase() + text.slice(1)
   }
 
   // @param {string} name
@@ -522,14 +549,22 @@
     targetInput = s
     sourceSuggestions = []
     targetSuggestions = []
+    scheduleRerun()
   }
 
   // @param {KeyboardEvent} e @param {'source' | 'target'} which
   function handleInputKey(e, which) {
     const suggestions = which === 'source' ? sourceSuggestions : targetSuggestions
-    if (e.key === 'Enter') {
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      if (suggestions.length === 0) return
+      e.preventDefault()
+      const step = e.key === 'ArrowDown' ? 1 : -1
+      activeSuggestion = (activeSuggestion + step + suggestions.length) % suggestions.length
+      tick().then(() => document.getElementById(`${which}-option-${activeSuggestion}`)?.scrollIntoView({ block: 'nearest' }))
+    } else if (e.key === 'Enter') {
       if (suggestions.length > 0) {
-        which === 'source' ? selectSource(suggestions[0]) : selectTarget(suggestions[0])
+        const chosen = suggestions[activeSuggestion] ?? suggestions[0]
+        which === 'source' ? selectSource(chosen) : selectTarget(chosen)
         // Selecting from the dropdown fills only one field; only submit when the
         // other side is already resolved, so a first Enter never errors.
         if (sourceTable && targetTable) handleFind()
@@ -545,6 +580,7 @@
 
   // Kick off pre-loading on first keypress to reduce perceived latency
   function handleFirstType() {
+    activeSuggestion = 0
     if ($fkLoadState === 'idle') loadFkMap()
     if ($specificityLoadState === 'idle') loadSpecificity()
   }
@@ -557,6 +593,8 @@
   // programmatic set (e.g. restoring from the URL store) does not recurse.
   let autoRerunArmed = false
   let autoRerunTimer = null
+  let searchRun = 0 // only the newest search may write its result
+  let left = false // a search still running when the page closes must not touch the next page's address
 
   /**
    * Set a filter and re-run immediately.
@@ -586,15 +624,14 @@
   }
 
   async function handleFind() {
+    const run = ++searchRun
     searchError = ''
-    pathResults = []
-    truncated = false
-    shortestHops = null
-    missing = []
+    // a list that is already there stays until the new one is ready, so nothing blinks
+    if (pathResults.length === 0) searchState = 'running'
 
     if ($fkLoadState !== 'ready') {
-      searchState = 'running'
       await loadFkMap()
+      if (run !== searchRun) return
       if ($fkLoadState === 'error') {
         searchState = 'idle'
         searchError = `Failed to load FK data: ${$fkLoadError}`
@@ -615,7 +652,13 @@
     }
 
     if (!sourceTable || !targetTable) {
-      searchError = 'Pick both a source and a target table first.'
+      searchState = 'idle'
+      pathResults = []
+      const unknown = (sourceTable ? targetInput : sourceInput).trim()
+      searchError = unknown
+        ? `There is no table called “${unknown}” in this data. Start typing and pick one from the list.`
+        : 'Pick both a source and a target table first.'
+      if (!left) syncPairUrl(sourceInput.trim(), targetInput.trim())
       return
     }
 
@@ -631,9 +674,9 @@
       }
     }
 
-    searchState = 'running'
     await engineReady
     await new Promise((resolve) => setTimeout(resolve, 0))
+    if (left || run !== searchRun) return
     // Which engine answers. The tiered engine needs the generated graph; a public
     // clone has only the MIT seed map, so it falls back to the legacy scorer.
     // Never silent: graphAvailable drives a visible provenance notice.
@@ -660,12 +703,15 @@
       wasTruncated = r.truncated
       missingTables = r.missing
     }
+    if (searched.from !== sourceTable || searched.to !== targetTable) showAll = false
+    searched = { from: sourceTable, to: targetTable }
     pathResults = results
     shortestHops = shortest
     truncated = wasTruncated
     missing = missingTables
     searchState = 'done'
     autoRerunArmed = true
+    syncPairUrl(sourceTable, targetTable)
     // Fixture file is optional enrichment for hints / known paths. Load it
     // lazily after the search so it never sits on the main data path.
     loadCanonicalFixtures()
@@ -696,7 +742,7 @@
   // direction (a fixture asserts a directed chain; flipping it would imply
   // a different statement than the one validated against the dataset).
   $: canonicalForPair = canonicalFixtures
-    ? canonicalFixtures.filter((f) => f.source === sourceTable && f.target === targetTable)
+    ? canonicalFixtures.filter((f) => f.source === searched.from && f.target === searched.to)
     : []
 
   // Every mustSurface path from the matched fixtures, deduped by sequence.
@@ -751,7 +797,6 @@
   }
 
   // Class-3 rows get this badge instead of a raw score.
-  const CLASS_3_LABEL = 'Business flow'
 
   // Table-sequence keys of every fixture canonical path. A result row that
   // matches one of these IS the curated path for the pair, so it earns the
@@ -913,172 +958,179 @@
   <title>Find Table Path · FnO Navigator</title>
 </svelte:head>
 
-<header class="hero">
-  <div>
-    <p class="eyebrow">Dynamics 365 Finance &amp; Operations</p>
-    <h2>Find Table Path</h2>
-    <p class="lede">
-      {#if graphAvailable}Find how two D365FO tables connect through declared relations. Uses the AOT relation
-        graph: <strong>27,582 nodes</strong> and 58,310 graded hops, derived from Microsoft metadata.{:else}Find how two
-        D365FO tables connect through foreign keys. This build runs on the public seed graph
-        (<strong>43,616 relations</strong> across 5,587 tables), which can be stale or incomplete.{/if}
-    </p>
-  </div>
+{#snippet suggestionList(which, names, choose)}
+  {#if names.length > 0}
+    <ul class="suggestions" role="listbox" id="{which}-suggestions" aria-label="Matching tables">
+      {#each names as name, i}
+        {@const mod = canonicalModule(tableDefs[name]?.module)}
+        <li role="option" id="{which}-option-{i}" aria-selected={i === activeSuggestion}>
+          <button type="button" tabindex="-1" on:mousedown|preventDefault on:click={() => choose(name)}>
+            <span class="mono">{name}</span>
+            {#if mod}<span class="line-name" data-module={mod}>{mod}</span>{/if}
+          </button>
+        </li>
+      {/each}
+    </ul>
+  {/if}
+{/snippet}
+
+{#snippet chain(steps)}
+  <p class="path-chain">
+    {#each steps as step, i}
+      <span class="leg">
+        {#if i > 0}<span class="arrow" aria-hidden="true">→</span><span class="sr"> to </span>{/if}
+        <a href={tableHref(step.table)} class="path-table-link mono" class:end={i === 0 || i === steps.length - 1}
+          ><i class="line-dot" data-module={canonicalModule(tableDefs[step.table]?.module)}></i><span><CodeName name={step.table} /></span></a>
+      </span>
+    {/each}
+  </p>
+  {#if steps.some((step) => step.via)}
+    <ul class="joins mono" aria-label="Joins">
+      {#each steps as step, i}
+        {#if i > 0 && step.via}
+          {@const sides = joinSides(step.via, steps[i - 1].table)}
+          <li>
+            {#if sides}
+              <span>{sides[0][0]}.<b>{sides[0][1]}</b></span>
+              <span>=</span>
+              <span>{sides[1][0]}.<b>{sides[1][1]}</b></span>
+            {:else}
+              {step.via}
+            {/if}
+          </li>
+        {/if}
+      {/each}
+    </ul>
+  {/if}
+{/snippet}
+
+<header>
+  <h1>Find a path between two tables</h1>
+  <p class="lede">See which joins connect two D365FO tables, field by field.</p>
 </header>
 
-<section class="finder-section">
-  <div class="finder-form">
-    <!-- Source table input -->
-    <div class="table-input-group">
-      <label for="source-input">From table</label>
-      <div class="autocomplete-wrap">
-        <input
-          id="source-input"
-          type="text"
-          placeholder="e.g. SalesLine"
-          bind:value={sourceInput}
-          on:input={() => { handleFirstType(); sourceTable = '' }}
-          on:keydown={(e) => handleInputKey(e, 'source')}
-          autocomplete="off"
-          spellcheck="false"
-        />
-        {#if sourceSuggestions.length > 0}
-          <ul class="suggestions" role="listbox">
-            {#each sourceSuggestions as name}
-              <li role="option" aria-selected="false">
-                <button on:click={() => selectSource(name)}>
-                  <span class="suggest-name">{name}</span>
-                  {#if tableDefs[name]}
-                    <span class="suggest-mod" data-module={canonicalModule(tableDefs[name].module)}>
-                      {canonicalModule(tableDefs[name].module) ?? ''}
-                    </span>
-                  {/if}
-                </button>
-              </li>
-            {/each}
-          </ul>
-        {/if}
-      </div>
-    </div>
-
-    <div class="finder-arrow" aria-hidden="true">
-      <button class="swap-btn" on:click={swapTables} title="Swap source and target" aria-label="Swap source and target tables">
-        ⇄
-      </button>
-    </div>
-
-    <!-- Target table input -->
-    <div class="table-input-group">
-      <label for="target-input">To table</label>
-      <div class="autocomplete-wrap">
-        <input
-          id="target-input"
-          type="text"
-          placeholder="e.g. CustTable"
-          bind:value={targetInput}
-          on:input={() => { handleFirstType(); targetTable = '' }}
-          on:keydown={(e) => handleInputKey(e, 'target')}
-          autocomplete="off"
-          spellcheck="false"
-        />
-        {#if targetSuggestions.length > 0}
-          <ul class="suggestions" role="listbox">
-            {#each targetSuggestions as name}
-              <li role="option" aria-selected="false">
-                <button on:click={() => selectTarget(name)}>
-                  <span class="suggest-name">{name}</span>
-                  {#if tableDefs[name]}
-                    <span class="suggest-mod" data-module={canonicalModule(tableDefs[name].module)}>
-                      {canonicalModule(tableDefs[name].module) ?? ''}
-                    </span>
-                  {/if}
-                </button>
-              </li>
-            {/each}
-          </ul>
-        {/if}
-      </div>
-    </div>
-
-    <!-- Options + action -->
-    <div class="finder-controls">
-      <fieldset class="hops-fieldset">
-        <legend class="sort-label">Max hops</legend>
-        <div class="hops-toggle" role="group" aria-label="Max hops">
-          {#each [2, 3, 4, 5] as hops}
-            <button
-              type="button"
-              class="hops-btn"
-              class:hops-active={maxHops === hops}
-              aria-pressed={maxHops === hops}
-              on:click={() => setHops(hops)}
-            >{hops}</button>
-          {/each}
-        </div>
-      </fieldset>
-
-      {#if graphAvailable}
-        <fieldset class="sort-fieldset">
-          <legend class="sort-label">Rank by</legend>
-          <div class="sort-toggle" role="group" aria-label="Ranking profile">
-            <button type="button" class="sort-btn"
-              class:sort-active={rankBy === 'evidence'} aria-pressed={rankBy === 'evidence'}
-              title={TOOLTIP_COPY['rank-evidence']}
-              on:click={() => setFilter('rank', 'evidence')}>Evidence</button>
-            <button type="button" class="sort-btn"
-              class:sort-active={rankBy === 'canonical'} aria-pressed={rankBy === 'canonical'}
-              title={TOOLTIP_COPY['rank-story']}
-              on:click={() => setFilter('rank', 'canonical')}>Story</button>
-          </div>
-        </fieldset>
-      {:else}
-        <fieldset class="sort-fieldset">
-          <legend class="sort-label">Sort</legend>
-          <div class="sort-toggle" role="group" aria-label="Path sort order">
-            <button type="button" class="sort-btn"
-              class:sort-active={sortMode === 'shortest'} aria-pressed={sortMode === 'shortest'}
-              on:click={() => changeSort('shortest')}>Shortest</button>
-            <button type="button" class="sort-btn"
-              class:sort-active={sortMode === 'unique'} aria-pressed={sortMode === 'unique'}
-              on:click={() => changeSort('unique')}>Most unique</button>
-          </div>
-        </fieldset>
-      {/if}
-
-      <button class="find-btn" on:click={handleFind} disabled={searchState === 'running'}>
-        {#if searchState === 'running'}
-          {$fkLoadState === 'loading' ? 'Loading data…' : 'Searching…'}
-        {:else}
-          Find paths
-        {/if}
-      </button>
-    </div>
+<section class="finder-form" aria-label="Tables to connect">
+  <div class="autocomplete-wrap from">
+    <label class="field-label" for="source-input">From table</label>
+    <input
+      id="source-input"
+      class="input mono"
+      type="text"
+      placeholder="Start typing a name"
+      role="combobox"
+      aria-expanded={sourceSuggestions.length > 0}
+      aria-controls="source-suggestions"
+      aria-activedescendant={sourceSuggestions.length > 0 ? `source-option-${activeSuggestion}` : undefined}
+      bind:value={sourceInput}
+      on:input={() => { handleFirstType(); sourceTable = '' }}
+      on:keydown={(e) => handleInputKey(e, 'source')}
+      autocomplete="off"
+      autocapitalize="off"
+      spellcheck="false"
+    />
+    {@render suggestionList('source', sourceSuggestions, selectSource)}
   </div>
 
-  {#if searchError}
-    <p class="finder-error">{searchError}</p>
-  {/if}
+  <button type="button" class="btn swap-btn" on:click={swapTables} title="Swap the two tables" aria-label="Swap source and target tables">
+    <svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true"><path d="M3 7h13M12 3l4 4-4 4M17 13H4M8 9l-4 4 4 4" /></svg>
+  </button>
 
-  <!-- Loading state -->
-  {#if searchState === 'running'}
-    <div class="finder-loading">
-      <span class="spinner" aria-hidden="true"></span>
-      <div class="loading-text">
-        {#if $fkLoadState === 'loading'}
-          <strong>Loading FK map…</strong>
-          <span class="mini">Fetching 43,616 verified table associations for the first time (~2.4 MB). This only happens once per session.</span>
-        {:else}
-          <strong>Searching for paths…</strong>
-          <span class="mini">Running a guided search across the FK graph from <em>{sourceTable}</em> to <em>{targetTable}</em>.</span>
-        {/if}
+  <div class="autocomplete-wrap to">
+    <label class="field-label" for="target-input">To table</label>
+    <input
+      id="target-input"
+      class="input mono"
+      type="text"
+      placeholder="Start typing a name"
+      role="combobox"
+      aria-expanded={targetSuggestions.length > 0}
+      aria-controls="target-suggestions"
+      aria-activedescendant={targetSuggestions.length > 0 ? `target-option-${activeSuggestion}` : undefined}
+      bind:value={targetInput}
+      on:input={() => { handleFirstType(); targetTable = '' }}
+      on:keydown={(e) => handleInputKey(e, 'target')}
+      autocomplete="off"
+      autocapitalize="off"
+      spellcheck="false"
+    />
+    {@render suggestionList('target', targetSuggestions, selectTarget)}
+  </div>
+
+  <div class="finder-controls">
+    <div class="control">
+      <span class="field-label" id="hops-label">Joins, at most</span>
+      <div class="seg" role="group" aria-labelledby="hops-label">
+        {#each [2, 3, 4, 5] as hops}
+          <button type="button" class="hops-btn" aria-pressed={maxHops === hops} on:click={() => setHops(hops)}>{hops}</button>
+        {/each}
       </div>
     </div>
-  {/if}
-  {#if searchState === 'done'}
+
+    {#if graphAvailable}
+      <div class="control">
+        <span class="field-label" id="rank-label">Rank by</span>
+        <div class="seg" role="group" aria-labelledby="rank-label">
+          <button type="button" class="sort-btn" aria-pressed={rankBy === 'canonical'}
+            title={TOOLTIP_COPY['rank-story']}
+            on:click={() => setFilter('rank', 'canonical')}>Story</button>
+          <button type="button" class="sort-btn" aria-pressed={rankBy === 'evidence'}
+            title={TOOLTIP_COPY['rank-evidence']}
+            on:click={() => setFilter('rank', 'evidence')}>Evidence</button>
+        </div>
+      </div>
+    {:else}
+      <div class="control">
+        <span class="field-label" id="sort-label">Sort by</span>
+        <div class="seg" role="group" aria-labelledby="sort-label">
+          <button type="button" class="sort-btn" aria-pressed={sortMode === 'shortest'} on:click={() => changeSort('shortest')}>Shortest</button>
+          <button type="button" class="sort-btn" aria-pressed={sortMode === 'unique'} on:click={() => changeSort('unique')}>Most unique</button>
+        </div>
+      </div>
+    {/if}
+  </div>
+
+  <button type="button" class="btn btn-primary find-btn" on:click={handleFind} disabled={searchState === 'running'}>
+    {searchState === 'running' ? 'Searching…' : 'Find paths'}
+  </button>
+  <a href="/find" class="btn clear-btn" class:unused={!sourceInput && !targetInput}>Clear</a>
+</section>
+
+{#if searchError}
+  <p class="finder-error" role="alert">{searchError}</p>
+{/if}
+
+{#if searchState === 'idle'}
+  <section class="examples" aria-labelledby="examples-title">
+    <h2 id="examples-title">Try one</h2>
+    <ul>
+      {#each EXAMPLES as pair}
+        <li>
+          <button type="button" class="mono" on:click={() => tryExample(pair)}>
+            {pair[0]}<i aria-hidden="true"></i><span class="sr"> to </span>{pair[1]}
+          </button>
+        </li>
+      {/each}
+    </ul>
+  </section>
+{/if}
+
+{#if searchState === 'running'}
+  <div class="finder-loading" role="status">
+    <span class="spinner" aria-hidden="true"></span>
+    {#if $fkLoadState === 'loading'}
+      <p><strong>Loading the table relations…</strong> <span class="mini">About 2.4 MB, only once per visit.</span></p>
+    {:else}
+      <p><strong>Searching for paths…</strong> <span class="mini">From {sourceTable} to {targetTable}.</span></p>
+    {/if}
+  </div>
+{/if}
+
+{#if searchState === 'done'}
+  <section class="results" aria-label="Results">
     {#if missing.length > 0}
       <div class="finder-empty">
-        <p data-tip={TOOLTIP_COPY['missing-note']} tabindex="0" aria-describedby="find-tip"><strong>{missing.join(', ')}</strong> {missing.length === 1 ? 'is' : 'are'} not in the {#if graphAvailable}27,582-node AOT graph{:else}5,587-table seed graph{/if}.</p>
-        <p class="mini">Check the spelling, then try again. Table names are case-sensitive (for example SalesLine, CustTable).</p>
+        <p data-tip={TOOLTIP_COPY['missing-note']} tabindex="0" aria-describedby="find-tip"><strong class="mono">{missing.join(', ')}</strong> {missing.length === 1 ? 'is' : 'are'} not among the {graphAvailable ? '27,582' : '5,587'} tables in this data.</p>
+        <p class="mini">Check the spelling, then try again. In a link, capitals count: SalesLine, not salesline.</p>
         <p class="mini">
           {#each missing as name, i}
             <a target="_blank" rel="noopener" href={missingTableIssueUrl(name, `/find (${$page.url.href})`)}>Report {name}</a>{i < missing.length - 1 ? ' · ' : ''}
@@ -1087,133 +1139,80 @@
       </div>
     {:else if pathResults.length === 0}
       <div class="finder-empty">
-        <p>No path found between <strong>{sourceTable}</strong> and <strong>{targetTable}</strong>
-        within {maxHops} hop{maxHops !== 1 ? 's' : ''}.</p>
-        <p class="mini">Try increasing the max hops, or check that both table names are correct.</p>
+        <p>No path between <strong class="mono">{searched.from}</strong> and <strong class="mono">{searched.to}</strong> within {maxHops} joins.</p>
+        {#if maxHops < 5}
+          <button type="button" class="btn" on:click={() => setHops(maxHops + 1)}>Try with {maxHops + 1} joins</button>
+        {:else}
+          <p class="mini">Check that both table names are the ones you mean.</p>
+        {/if}
       </div>
     {:else}
       <div class="results-header">
-        <p class="graph-notice" class:seed-notice={!graphAvailable}>
-          {#if graphAvailable}
-            Every hop is a declared D365FO relation, graded A–D by join strength. Ranking is verified for the six core
-            flows — sales, procurement, production, inventory, project, finance. Tables outside them still resolve, but
-            the order is best-effort.
-          {:else}
-            This build uses the public seed graph, derived from an older dataset — some relations may be stale or missing.
-          {/if}
-        </p>
-        <span class="section-heading">
+        <h2>
           {pathResults.length}{truncated ? '+' : ''} path{pathResults.length !== 1 ? 's' : ''}
-          from <strong>{sourceTable}</strong> to <strong>{targetTable}</strong>
-          {#if shortestHops !== null}
-            · <span title={TOOLTIP_COPY['shortest-hops']}>shortest <strong>{shortestHops}</strong> hop{shortestHops !== 1 ? 's' : ''}</span>
-          {/if}
-          · {#if graphAvailable}joins at {tierFilter} or better · {rankBy === 'canonical' ? 'documented flows favoured' : 'metadata evidence only'}{:else if sortMode === 'shortest'}fewest hops first{:else}ranked by class &amp; score{/if}
-        </span>
-        <!-- Legend: badge explanations next to the results header (DESIGN.md
-             §/find.5) — collapsed by default, dossier copy unchanged. -->
-        <details class="legend">
-          <summary class="legend-summary">What do badges mean?</summary>
-          <div class="legend-body">
-            {#each LEGEND_GROUPS as group}
-              <section class="legend-group">
-                <h3 class="legend-group-heading">{group.heading}</h3>
-                {#each group.sections as section}
-                  <div class="legend-section">
-                    <h4 class="legend-section-title">{section.title}</h4>
-                    {#each section.body as para}
-                      <p>{@html mdInline(para)}</p>
-                    {/each}
-                    {#if section.table}
-                      <table class="legend-table">
-                        <thead>
-                          <tr>
-                            <th>Code</th>
-                            <th>Current chip text</th>
-                            <th>Plain-language meaning</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {#each section.table as row}
-                            <tr>
-                              <td><code>{row.code}</code></td>
-                              <td>{row.chip}</td>
-                              <td>{row.meaning}</td>
-                            </tr>
-                          {/each}
-                        </tbody>
-                      </table>
-                    {/if}
-                  </div>
-                {/each}
-              </section>
-            {/each}
-          </div>
-        </details>
-      </div>
-
-      {#if truncated}
-        {#if graphAvailable}
-          <p
-            class="finder-note"
-            data-tip={TOOLTIP_COPY['truncated-note']}
-            tabindex="0"
-            aria-describedby="find-tip"
-          >Top {pathResults.length} shown — more ranked paths exist for this pair.</p>
-        {:else}
-          <p class="finder-note">Search space sampled: showing {pathResults.length} of many more possible paths. Reduce max hops for a shorter list.</p>
+          from <span class="mono">{searched.from}</span> to <span class="mono">{searched.to}</span>
+        </h2>
+        <p class="mini">
+          {#if shortestHops !== null}<span title={TOOLTIP_COPY['shortest-hops']}>Shortest: {shortestHops} hop{shortestHops !== 1 ? 's' : ''}</span>.{/if}
+          {#if graphAvailable}Joins at {tierFilter} or better. {TOOLTIP_COPY[rankBy === 'canonical' ? 'rank-story' : 'rank-evidence']}{:else if sortMode === 'shortest'}Fewest hops first.{:else}Ranked by class and score.{/if}
+        </p>
+        {#if slice && !graphOn}
+          <button type="button" class="btn show-graph-btn" on:click={enableGraph}>Show in 3D</button>
         {/if}
-      {/if}
+      </div>
     {/if}
 
     {#if canonicalHint && canonicalToShow.length === 0}
-      <p
-        class="finder-note canonical-hint"
-        data-tip={TOOLTIP_COPY['canonical-hint']}
-        tabindex="0"
-        aria-describedby="find-tip"
-      >A canonical path for this pair exists at {canonicalHint.hops} hop{canonicalHint.hops !== 1 ? 's' : ''}. Increase max hops to include it.</p>
+      <p class="finder-note" data-tip={TOOLTIP_COPY['canonical-hint']} tabindex="0" aria-describedby="find-tip">
+        A canonical path for this pair exists at {canonicalHint.hops} hop{canonicalHint.hops !== 1 ? 's' : ''}. Increase max hops to include it.
+      </p>
     {/if}
 
     {#if canonicalToShow.length > 0}
       <div class="canonical-block">
-        <div class="canonical-heading">
-          <span
-            class="canonical-title"
-            data-tip={TOOLTIP_COPY['known-canonical']}
-            tabindex="0"
-            aria-describedby="find-tip"
-          >Known canonical path</span>
-          <span class="canonical-caption">Curated knowledge: a validated chain for this pair, pinned from the fixture set, not algorithm-ranked</span>
-          {#if canonicalHint}
-            <span class="canonical-caption" data-tip={TOOLTIP_COPY['canonical-hint']} tabindex="0" aria-describedby="find-tip">
-              · a {canonicalHint.hops}-hop canonical path also exists
-            </span>
-          {/if}
-        </div>
+        <h3 data-tip={TOOLTIP_COPY['known-canonical']} tabindex="0" aria-describedby="find-tip">Known canonical path</h3>
+        <p class="mini">
+          A checked chain for this pair, pinned by hand and not ranked by the search.
+          {#if canonicalHint}A {canonicalHint.hops}-hop canonical path also exists.{/if}
+        </p>
         {#each canonicalToShow as c}
-          <div class="canonical-path">
-            {#each c.path as table, i}
-              {#if i > 0}
-                <span class="path-arrow">→</span>
-              {/if}
-              <a href={tableHref(table)} class="path-table-link">{table}</a>
-            {/each}
-            <span class="canonical-badge">{c.hops} hop{c.hops !== 1 ? 's' : ''}</span>
-            <span
-              class="curated-badge"
-              data-tip={TOOLTIP_COPY.canonical}
-              tabindex="0"
-              aria-describedby="find-tip"
-            >canonical</span>
-          </div>
+          {@render chain(c.path.map((table) => ({ table, via: '' })))}
         {/each}
       </div>
     {/if}
 
     {#if slice && graphOn}
-      <section class="graph-pane" aria-label="Interactive path graph">
-        <div class="graph-wrap">
+      <section class="graph-wrap" aria-label="Interactive path graph">
+        <div class="graph-toolbar" role="toolbar" aria-label="Graph controls">
+          <label>
+            Module
+            <select
+              value={graphStateSnap.visibleModules.length === 0 ? '' : graphStateSnap.visibleModules[0]}
+              on:change={(e) => {
+                const v = e.currentTarget.value
+                setAllModules()
+                if (v) toggleMod(v)
+                syncGraphUrl()
+              }}
+              aria-label="Filter tables by module"
+            >
+              <option value="">All modules</option>
+              {#each CANONICAL_MODULES as m (m)}
+                <option value={m}>{m} ({modCounts[m] ?? 0})</option>
+              {/each}
+              <option value="Unknown">Unknown ({modCounts.Unknown ?? 0})</option>
+            </select>
+          </label>
+          <label>
+            <input type="checkbox" checked={graphStateSnap.showPlumbing} on:change={setPlumbing} />
+            Show system fields
+          </label>
+          <span class="mini" role="status">
+            {liveNodes.size} tables{slice.overflow > 0 ? `, ${slice.overflow} not shown` : ''}
+          </span>
+          <button type="button" class="btn hide-graph-btn" on:click={disableGraph}>Hide graph</button>
+        </div>
+        <div class="canvas">
           <ForceGraph3D
             nodes={slice.nodes}
             edges={slice.mergedEdges}
@@ -1222,1289 +1221,697 @@
             bind:this={sigmaApi}
             onnodeclick={openPop}
           >
-            <div slot="fallback" class="finder-empty" style="margin:0">
-              <p>WebGL is unavailable in this browser — the interactive graph is disabled.</p>
-              <p class="mini">The ranked path list below remains fully functional.</p>
+            <div slot="fallback" class="finder-empty">
+              <p>This browser cannot show 3D. The list below has the same paths.</p>
             </div>
           </ForceGraph3D>
-          <!-- Solid toolbar pinned to the top of the canvas (DESIGN.md: not
-               floating glass; one module select + switch + hide) -->
-          <div class="graph-toolbar" role="toolbar" aria-label="Graph controls">
-            <label class="mod-select-label">
-              <span class="mini">Module</span>
-              <select
-                class="mod-select"
-                value={graphStateSnap.visibleModules.length === 0 ? '' : graphStateSnap.visibleModules[0]}
-                on:change={(e) => {
-                  const v = e.currentTarget.value
-                  setAllModules()
-                  if (v) toggleMod(v)
-                  syncGraphUrl()
-                }}
-                aria-label="Filter tables by module"
-              >
-                <option value="">All modules</option>
-                {#each CANONICAL_MODULES as m (m)}
-                  <option value={m}>{m} ({modCounts[m] ?? 0})</option>
-                {/each}
-                <option value="Unknown">Unknown ({modCounts.Unknown ?? 0})</option>
-              </select>
-            </label>
-            <label class="plumb-toggle">
-              <input type="checkbox" checked={graphStateSnap.showPlumbing} on:change={setPlumbing} />
-              Show system FKs
-            </label>
-            <button class="hide-graph-btn" on:click={disableGraph}>Hide graph</button>
-          </div>
-          <div class="graph-status mini" role="status">
-            Showing {slice.nodes.length} of the ranked-path tables{slice.overflow > 0 ? ` · ${slice.overflow} not shown` : ''}
-          </div>
           {#if popTable}
+            {@const popModule = canonicalModule(tableDefs[popTable]?.module)}
+            {@const addable = newNeighbours(popTable).length}
             <div class="pop-card" style="left:{popPos.x}px; top:{popPos.y}px" role="dialog" aria-label="{popTable} actions">
-              <button class="pop-x" on:click={closePop} aria-label="Close">✕</button>
-              <strong>{popTable}</strong>
-              <span class="mini pop-mod" data-module={canonicalModule(tableDefs[popTable]?.module) ?? ''}>
-                {canonicalModule(tableDefs[popTable]?.module) ?? 'Unknown'}
-              </span>
+              <button type="button" class="pop-x" on:click={closePop} aria-label="Close">✕</button>
+              <strong class="mono">{popTable}</strong>
+              <span class="line-name" data-module={popModule}>{popModule ?? 'Unknown'}</span>
               <div class="pop-actions">
-                <button class="pop-goto" on:click={() => gotoTable(popTable)} disabled={!tableHref(popTable)}>Goto →</button>
-                <button class="pop-expand" on:click={doExpand} disabled={pendingCount(popTable) === 0}>
-                  Expand (+{pendingCount(popTable)})
+                <button type="button" class="btn" on:click={() => gotoTable(popTable)} disabled={!tableHref(popTable)}>Open table</button>
+                <button type="button" class="btn" on:click={doExpand} disabled={addable === 0}>
+                  Expand (+{addable})
                 </button>
               </div>
             </div>
           {/if}
         </div>
       </section>
-    {:else if slice && !graphOn}
-      <div class="show-graph-row">
-        <button class="show-graph-btn" on:click={enableGraph}>Show graph</button>
-        <span class="mini">WebGL constellation view of the paths below</span>
-      </div>
     {/if}
 
     {#if pathResults.length > 0}
       <ol class="path-list">
-        {#each pathResults as result, i}
+        {#each visiblePaths as result, i}
           {@const hops = result.steps.length - 1}
           {@const pathKey = result.steps.map((s) => s.table).join('>')}
           {@const isCurated = canonicalKeySet.has(pathKey)}
           {@const tieNote = class3TieNote(pathResults, i)}
-          <li class="path-item">
-            <span class="path-index">#{i + 1}</span>
+          {@const why = result.canonical ? plainWhy(canonicalWhy.get(searched.from + '|' + searched.to)) : ''}
+          <li class="path-item" class:pinned={result.canonical}>
+            <span class="path-index">{i + 1}</span>
             <div class="path-body">
-              <!-- Row 1: clean horizontal chain — table names + arrows only -->
-              <div class="path-chain">
-                {#each result.steps as step, stepIndex}
-                  {#if stepIndex > 0}
-                    <span class="path-arrow">→</span>
-                  {/if}
-                  <a href={tableHref(step.table)} class="path-table-link"
-                    class:path-source={stepIndex === 0}
-                    class:path-target={stepIndex === result.steps.length - 1}
-                  >{step.table}</a>
-                  <!-- Per-hop tier chips removed 2026-11-19: six chips per row was
-                       the main source of visual noise. The only tier fact that
-                       changes what you DO with a row is whether the join is
-                       paste-safe, and that is now one tag on the row. -->
-                {/each}
-                <!-- One badge max per row (DESIGN.md §/find.4):
-                     rank #1 → cleanest; else one semantic badge (business flow
-                     wins over curated; shortest badge dropped — it's the sort
-                     mode, stated in the header). -->
-                {#if graphAvailable}
-                  {#if result.canonical}
-                    <span
-                      class="canonical-pin-badge"
-                      title={canonicalWhy.get(sourceTable + '|' + targetTable) || TOOLTIP_COPY.canonical}
-                    >
-                      canonical
-                    </span>
-                  {:else if result.relationClass === 'header-line'}
-                    <!-- Layer 1: a derivable relation class, not a curated pin. -->
-                    <span
-                      class="class-badge"
-                      title={TOOLTIP_COPY['header-line']}
-                    >
-                      header→line
-                    </span>
-                  {:else if graphAvailable}
-                    <span class="inferred-badge" title={TOOLTIP_COPY.inferred}>inferred</span>
-                  {/if}
-                  {#if result.joinable}
-                    <button
-                      type="button"
-                      class="copy-xpp-btn"
-                      title={TOOLTIP_COPY['copy-xpp']}
-                      on:click={() => copyXpp(result)}
-                    >{copiedKey === result.key ? 'Copied' : 'Copy X++'}</button>
-                  {:else}
-                    <!-- One tag instead of four chips. It carries the only tier
-                         fact that changes behaviour: why this row has no
-                         Copy X++ button. -->
-                    <span
-                      class="join-tag join-tag-{result.tierFloor}"
-                      title={TOOLTIP_COPY['tag-' + (result.tierFloor === 'B' ? 'scan' : result.tierFloor === 'C' ? 'conditional' : 'convention')]}
-                    >
-                      {result.tierFloor === 'B' ? 'scan' : result.tierFloor === 'C' ? 'conditional' : 'convention'}
-                    </span>
-                  {/if}
-                {:else if i === cleanestIndex}
-                  <span
-                    class="cleanest-badge"
-                    data-tip={SEED_TOOLTIP_COPY['cleanest-path']}
-                    tabindex="0"
-                    aria-describedby="find-tip"
-                  >cleanest path</span>
-                {:else if result.qualityClass === 3}
-                  <span
-                    class="class3-badge"
-                    data-tip={SEED_TOOLTIP_COPY['business-flow']}
-                    tabindex="0"
-                    aria-describedby="find-tip"
-                  >Business flow</span>
-                {:else if isCurated}
-                  <span
-                    class="curated-badge"
-                    data-tip={SEED_TOOLTIP_COPY.curated}
-                    tabindex="0"
-                    aria-describedby="find-tip"
-                  >curated</span>
-                {/if}
-              </div>
-              <!-- Row 2: FK field labels, one per hop -->
+              {@render chain(result.steps)}
+              {#if why}<p class="why">{why}</p>{/if}
               {#if result.bridges?.length}
                 <div class="bridge-warn" role="note">
                   {#each result.bridges as br}
-                    <span
-                      class="bridge-flag"
-                      title={br.reason === 'same-field-cartesian' ? TOOLTIP_COPY['bridge-cartesian'] : TOOLTIP_COPY['bridge-setup']}
-                    >⚠ {br.table}</span>
+                    <p class="bridge-flag">
+                      <strong class="mono">{br.table}</strong>
+                      {br.reason === 'same-field-cartesian' ? TOOLTIP_COPY['bridge-cartesian'] : TOOLTIP_COPY['bridge-setup']}
+                    </p>
                   {/each}
                 </div>
               {/if}
-              {#if result.steps.some((s) => s.via)}
-                <div class="path-fk-list">
-                  {#each result.steps.slice(1) as step}
-                    {#if step.via}
-                      <span class="path-fk-field">{step.via}</span>
-                    {/if}
+              {#if result.qualityClass === 3}
+                <div class="reason-chips" role="list" aria-label="Why this path ranks here" data-tip={SEED_TOOLTIP_COPY['reason-chips']} tabindex="-1">
+                  {#each result.reasonCodes as code}
+                    <span class="tag" role="listitem">{REASON_LABELS[code] ?? code}</span>
                   {/each}
                 </div>
+                {#if tieNote}<p class="mini">{tieNote}</p>{/if}
               {/if}
-              <!-- Row 3: breakdown — hops · raw score (class ≤2 only) · semantic link counts · via tables -->
-              <div class="path-breakdown">
-                {hops} hop{hops !== 1 ? 's' : ''}
-                {#if graphAvailable}
-                  <span aria-hidden="true"> · </span>cost {result.cost}
-                {:else if result.qualityClass <= 2}
-                  <span aria-hidden="true"> · </span>score {result.score}
-                {/if}
+            </div>
+            <div class="path-side">
+              <p class="path-breakdown">
+                {hops} hop{hops !== 1 ? 's' : ''}{#if graphAvailable}, cost {result.cost}{:else if result.qualityClass <= 2}, score {result.score}{/if}
                 {#if !graphAvailable && (result.breakdown?.generic ?? 0) > 0}
-                  <span aria-hidden="true"> · </span>{result.breakdown.generic} generic link{result.breakdown.generic !== 1 ? 's' : ''}
+                  <br />{result.breakdown.generic} generic link{result.breakdown.generic !== 1 ? 's' : ''}
                 {/if}
                 {#if !graphAvailable && (result.breakdown?.plumbing ?? 0) > 0}
-                  <span aria-hidden="true"> · </span>{result.breakdown.plumbing} plumbing link{result.breakdown.plumbing !== 1 ? 's' : ''}
+                  <br />{result.breakdown.plumbing} plumbing link{result.breakdown.plumbing !== 1 ? 's' : ''}
                 {/if}
-              </div>
-              <!-- Class-3 rows: why this ranks here, spelled out instead of a number -->
-              {#if result.qualityClass === 3}
-                <div
-                  class="reason-chips"
-                  role="list"
-                  aria-label="Why this path ranks here"
-                  data-tip={SEED_TOOLTIP_COPY['reason-chips']}
-                  tabindex="-1"
-                >
-                  {#each result.reasonCodes as code}
-                    <span
-                      class="reason-chip"
-                      role="listitem"
-                      data-tip={REASON_LABELS[code] ?? code}
-                      tabindex="0"
-                      aria-describedby="find-tip"
-                    >{REASON_LABELS[code] ?? code}</span>
-                  {/each}
-                </div>
-                {#if tieNote}
-                  <p class="tie-note">{tieNote}</p>
+              </p>
+              {#if graphAvailable}
+                {@const joinKind = { B: 'scan', C: 'conditional' }[result.tierFloor] ?? 'convention'}
+                {#if result.canonical}
+                  <span class="tag canonical-pin-badge" title={TOOLTIP_COPY.canonical}>canonical</span>
+                {:else if result.relationClass === 'header-line'}
+                  <span class="tag class-badge" title={TOOLTIP_COPY['header-line']}>header→line</span>
+                {:else}
+                  <span class="inferred-badge" title={TOOLTIP_COPY.inferred}>inferred</span>
                 {/if}
+                {#if result.joinable}
+                  <button type="button" class="btn copy-xpp-btn" title={TOOLTIP_COPY['copy-xpp']} on:click={() => copyXpp(result)}>
+                    {copiedKey === result.key ? 'Copied' : 'Copy X++'}
+                  </button>
+                {:else}
+                  <span class="tag join-tag" title={TOOLTIP_COPY[`tag-${joinKind}`]}>{joinKind}</span>
+                {/if}
+              {:else if i === cleanestIndex}
+                <span class="tag" data-tip={SEED_TOOLTIP_COPY['cleanest-path']} tabindex="0" aria-describedby="find-tip">cleanest path</span>
+              {:else if result.qualityClass === 3}
+                <span class="tag" data-tip={SEED_TOOLTIP_COPY['business-flow']} tabindex="0" aria-describedby="find-tip">Business flow</span>
+              {:else if isCurated}
+                <span class="tag" data-tip={SEED_TOOLTIP_COPY.curated} tabindex="0" aria-describedby="find-tip">curated</span>
               {/if}
             </div>
           </li>
         {/each}
       </ol>
-    {/if}
-  {/if}
 
-  {#if tipVisible}
-    <div
-      id="find-tip"
-      class="find-tip"
-      role="tooltip"
-      bind:this={tipNode}
-      style="left: {tipX}px; top: {tipY}px"
-    >{tipText}</div>
+      {#if !showAll && pathResults.length > FIRST_PATHS}
+        <button type="button" class="btn more" on:click={showAllPaths}>
+          Show {pathResults.length - FIRST_PATHS} more paths
+        </button>
+      {:else if truncated && graphAvailable}
+        <p class="finder-note" data-tip={TOOLTIP_COPY['truncated-note']} tabindex="0" aria-describedby="find-tip">Top {pathResults.length} shown. More ranked paths exist for this pair.</p>
+      {:else if truncated}
+        <p class="finder-note">Showing {pathResults.length} of many possible paths. Use fewer joins for a shorter list.</p>
+      {/if}
+
+      <details class="legend">
+        <summary class="legend-summary">What do badges mean?</summary>
+        <div class="legend-body">
+          {#each LEGEND_GROUPS as group}
+            <section class="legend-group">
+              <h3 class="legend-group-heading">{group.heading}</h3>
+              {#each group.sections as section}
+                <div class="legend-section">
+                  <h4 class="legend-section-title">{section.title}</h4>
+                  {#each section.body as para}
+                    <p>{@html mdInline(para)}</p>
+                  {/each}
+                  {#if section.table}
+                    <table class="legend-table">
+                      <thead>
+                        <tr>
+                          <th>Code</th>
+                          <th>Current chip text</th>
+                          <th>Plain-language meaning</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {#each section.table as row}
+                          <tr>
+                            <td><code>{row.code}</code></td>
+                            <td>{row.chip}</td>
+                            <td>{row.meaning}</td>
+                          </tr>
+                        {/each}
+                      </tbody>
+                    </table>
+                  {/if}
+                </div>
+              {/each}
+            </section>
+          {/each}
+        </div>
+      </details>
+    {/if}
+  </section>
+{/if}
+
+<p class="graph-notice mini">
+  {#if graphAvailable}
+    Based on the D365FO relation graph: 27,582 nodes and 58,310 graded hops from Microsoft metadata. Every hop is a
+    declared relation, graded A to D by join strength. The order is verified for the six core flows: sales,
+    procurement, production, inventory, project and finance. Other tables work too, but their order is best-effort.
+  {:else}
+    This build uses the public seed graph (43,616 relations across 5,587 tables), derived from an older dataset. Some
+    relations may be stale or missing.
   {/if}
-</section>
+</p>
+
+{#if tipVisible}
+  <div
+    id="find-tip"
+    class="find-tip"
+    role="tooltip"
+    bind:this={tipNode}
+    style="left: {tipX}px; top: {tipY}px"
+  >{tipText}</div>
+{/if}
 
 <ScrollTop />
 
 <style>
-  /* ── Form layout ── */
-  .finder-section {
+  header {
     display: flex;
-    flex-direction: column;
-    gap: 28px;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 2px 18px;
+  }
+  .sr {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
   }
 
+  /* ── Form ── */
   .finder-form {
     display: flex;
-    align-items: flex-end;
-    gap: 16px;
     flex-wrap: wrap;
-    background: var(--clr-surface);
-    border: 1px solid var(--clr-border-subtle);
-    border-radius: var(--r-md, 10px);
-    padding: 24px;
-    min-width: 0;
-    max-width: 100%;
-  }
-
-  .table-input-group {
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-    flex: 1;
-    min-width: 180px;
-    max-width: 100%;
-  }
-
-  .table-input-group label {
-    font-size: 11px;
-    font-weight: 600;
-    text-transform: uppercase;
-    letter-spacing: 0.6px;
-    color: var(--clr-text-muted);
-  }
-
-  .finder-arrow {
-    font-size: 22px;
-    color: var(--clr-text-faint);
-    padding-bottom: 4px;
-    flex-shrink: 0;
-    display: flex;
-    align-items: center;
-  }
-
-  .swap-btn {
-    background: transparent;
-    border: 1px solid var(--clr-border);
-    color: var(--clr-text-muted);
-    border-radius: var(--r-sm, 6px);
-    width: 38px;
-    height: 34px;
-    font-size: 16px;
-    cursor: pointer;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    transition: border-color 0.15s, color 0.15s;
-  }
-
-  .swap-btn:hover {
-    border-color: var(--clr-border-accent);
-    color: var(--clr-text);
-  }
-
-  .finder-controls {
-    display: flex;
+    gap: 12px 10px;
     align-items: flex-end;
-    gap: 12px;
-    flex-shrink: 0;
-  }
-
-  .hops-fieldset {
-    border: none;
-    margin: 0;
-    padding: 0;
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-  }
-
-  .hops-toggle {
-    display: inline-flex;
-    border: 1px solid var(--clr-border);
-    border-radius: var(--r-sm, 6px);
-    overflow: hidden;
-  }
-
-  .hops-btn {
+    margin-top: 14px;
+    padding: 12px 16px 14px;
+    border-radius: 8px;
     background: var(--clr-surface);
-    color: var(--clr-text-muted);
-    border: none;
-    padding: 8px 12px;
-    min-width: 38px;
-    font-size: 13px;
-    font-weight: 600;
-    cursor: pointer;
-    transition: background 0.15s, color 0.15s;
   }
-
-  .hops-btn + .hops-btn {
-    border-left: 1px solid var(--clr-border);
-  }
-
-  .hops-btn:hover:not(.hops-active) {
-    background: var(--clr-surface-raised);
-    color: var(--clr-text);
-  }
-
-  .hops-btn.hops-active {
-    background: var(--clr-accent-light-bg, rgba(90, 148, 232, 0.12));
-    color: var(--clr-blue-strong);
-  }
-
-  .find-btn {
-    padding: 10px 18px;
-    background: var(--clr-blue);
-    color: var(--clr-primary-button-text, #0d1117);
-    border: none;
-    border-radius: var(--r-sm, 6px);
-    font-size: 14px;
-    font-weight: 700;
-    cursor: pointer;
-    transition: opacity 0.15s, background 0.15s;
-    white-space: nowrap;
-    min-height: 44px;
-  }
-
-  .find-btn:hover:not(:disabled) { background: var(--clr-blue-strong); opacity: 1; }
-  .find-btn:disabled { opacity: 0.45; cursor: default; }
-
-  /* ── Autocomplete ── */
   .autocomplete-wrap {
     position: relative;
+    flex: 1 1 260px;
   }
-
-  .autocomplete-wrap input {
-    width: 100%;
-    box-sizing: border-box;
-    background: var(--clr-surface-raised);
-    color: var(--clr-text);
-    border: 1px solid var(--clr-border);
-    border-radius: var(--r-sm, 6px);
-    padding: 8px 10px;
-    font-size: 14px;
-    font-family: inherit;
-    outline: none;
-    transition: border-color 0.2s;
+  .finder-form .btn,
+  .finder-form .seg button {
+    min-height: 36px;
   }
-
-  .autocomplete-wrap input:focus {
-    border-color: var(--clr-border-accent);
+  .finder-form .seg button {
+    min-height: 34px;
   }
-
-  .autocomplete-wrap input::placeholder {
-    color: var(--clr-text-faint);
+  .swap-btn {
+    width: 38px;
+    padding: 0;
   }
-
+  .swap-btn svg {
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.8;
+  }
+  .find-btn {
+    min-width: 104px;
+  }
+  /* keeps its place while empty, so the fields do not jump at the first letter */
+  .clear-btn.unused {
+    visibility: hidden;
+  }
   .suggestions {
     position: absolute;
-    top: calc(100% + 4px);
+    z-index: 20;
+    top: calc(100% + 6px);
     left: 0;
     right: 0;
-    background: var(--clr-surface-raised);
+    max-height: 340px;
+    padding: 6px;
     border: 1px solid var(--clr-border);
-    border-radius: var(--r-md, 10px);
+    border-radius: 8px;
+    background: var(--clr-bg);
+    box-shadow: var(--shadow);
     list-style: none;
-    margin: 0;
-    padding: 4px;
-    z-index: 40;
-    max-height: 280px;
     overflow-y: auto;
-    box-shadow: 0 8px 32px rgba(0, 0, 0, 0.4);
   }
-
-  .suggestions li { margin: 0; }
-
+  .autocomplete-wrap:not(:focus-within) .suggestions {
+    display: none;
+  }
   .suggestions button {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0 14px;
     width: 100%;
+    min-height: 34px;
+    padding: 4px 10px;
+    border: 0;
+    border-radius: var(--r);
+    background: none;
     text-align: left;
-    background: transparent;
-    border: none;
-    padding: 7px 10px;
-    border-radius: var(--r-sm, 6px);
-    cursor: pointer;
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    color: var(--clr-text);
+  }
+  .suggestions .line-name {
+    color: var(--clr-text-muted);
     font-size: 13px;
+    font-weight: 400;
   }
-
+  .suggestions li[aria-selected='true'] button,
   .suggestions button:hover {
-    background: var(--clr-surface-raised);
+    background: var(--clr-accent-tint);
   }
-
-  .suggest-name { flex: 1; font-family: var(--font-mono, monospace); }
-
-  .suggest-mod {
-    font-size: 10px;
-    font-weight: 600;
-    padding: 2px 6px;
-    border-radius: var(--r-pill, 6px);
-    background: var(--mod-clr-bg, var(--clr-border));
-    color: var(--mod-clr, var(--clr-blue-strong));
-    flex-shrink: 0;
-  }
-
-  /* ── States ── */
-  .finder-error {
-    color: #f87171;
-    font-size: 14px;
-    padding: 10px 14px;
-    background: rgba(248, 113, 113, 0.1);
-    border: 1px solid rgba(248, 113, 113, 0.2);
-    border-radius: var(--r-md, 10px);
-  }
-
-  .finder-note {
-    color: var(--clr-text-muted);
-    font-size: 12px;
-    padding: 8px 12px;
-    background: rgba(255, 180, 0, 0.08);
-    border: 1px solid rgba(255, 180, 0, 0.18);
-    border-radius: var(--r-md, 10px);
-  }
-
-  .canonical-hint {
-    background: rgba(79, 195, 247, 0.07);
-    border-color: rgba(79, 195, 247, 0.2);
-  }
-
-  /* ── Fixture-driven canonical path (Q8) ── */
-  .canonical-block {
+  .finder-controls {
     display: flex;
-    flex-direction: column;
-    gap: 8px;
-    background: rgba(79, 195, 247, 0.06);
-    border: 1px solid rgba(79, 195, 247, 0.28);
-    border-radius: var(--r-md, 10px);
-    padding: 12px 16px;
-  }
-
-  .canonical-heading {
-    display: flex;
-    align-items: baseline;
-    gap: 10px;
     flex-wrap: wrap;
+    gap: 12px 14px;
+    margin: 0 6px;
+  }
+  .control .seg {
+    background: var(--clr-bg);
   }
 
-  .canonical-title {
-    font-size: 11px;
-    font-weight: 700;
-    text-transform: uppercase;
-    letter-spacing: 0.6px;
-    color: var(--clr-text-muted);
+  /* ── Before and between searches ── */
+  .examples {
+    margin-top: 22px;
   }
-
-  .canonical-caption {
-    font-size: 11px;
-    color: var(--clr-text-muted);
+  .examples ul {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 480px), 1fr));
+    gap: 0 40px;
+    margin-top: 8px;
+    list-style: none;
   }
-
-  .canonical-path {
+  .examples button {
     display: flex;
     align-items: center;
-    flex-wrap: wrap;
-    gap: 5px;
+    gap: 14px;
+    width: 100%;
+    min-height: 40px;
+    padding: 0;
+    border: 0;
+    border-bottom: 1px solid var(--clr-border-subtle);
+    background: none;
+    color: var(--clr-blue);
+    font-size: 14px;
   }
-
-  .canonical-badge {
-    font-size: 9px;
-    font-weight: 700;
-    text-transform: uppercase;
-    letter-spacing: 0.4px;
-    padding: 1px 6px;
-    border-radius: var(--r-pill, 6px);
-    background: rgba(76, 175, 80, 0.12);
-    border: 1px solid rgba(76, 175, 80, 0.3);
-    color: var(--clr-green);
-    margin-left: 4px;
-    flex-shrink: 0;
+  .examples button:hover {
+    color: var(--clr-blue-strong);
+    text-decoration: underline;
   }
-
+  .examples i {
+    flex: 0 1 60px;
+    height: 3px;
+    background: var(--clr-border);
+  }
+  .finder-error {
+    margin-top: 12px;
+    padding: 10px 16px;
+    border-radius: 8px;
+    background: var(--clr-danger-bg);
+    color: var(--clr-danger);
+    font-weight: 600;
+  }
+  .finder-loading {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    margin-top: 22px;
+  }
+  .spinner {
+    flex: none;
+    width: 22px;
+    height: 22px;
+    border: 3px solid var(--clr-border);
+    border-top-color: var(--clr-text);
+    border-radius: 50%;
+    animation: spin 0.8s linear infinite;
+  }
+  @keyframes spin {
+    to {
+      rotate: 360deg;
+    }
+  }
   .finder-empty {
-    text-align: center;
-    padding: 40px 24px;
-    color: var(--clr-text-muted);
-    border: 1px dashed var(--clr-border-subtle);
-    border-radius: 10px;
+    display: grid;
+    justify-items: start;
+    gap: 8px;
+    padding: 16px;
+    border-radius: 8px;
+    background: var(--clr-surface);
   }
-
-  .finder-empty strong { color: var(--clr-text); }
 
   /* ── Results ── */
+  .results {
+    margin-top: 20px;
+  }
   .results-header {
     display: flex;
-    align-items: baseline;
-    gap: 14px;
     flex-wrap: wrap;
+    align-items: baseline;
+    gap: 4px 18px;
   }
-  .results-header .legend {
-    /* left-anchored block fill (DESIGN.md §/find.5); the width probe asserts
-       the legend fills the content column from the left, capped at 1760px */
+  .results-header h2 {
+    overflow-wrap: anywhere;
+  }
+  .results-header h2 .mono {
+    font-weight: 400;
+    font-size: 0.94em;
+  }
+  .show-graph-btn {
+    margin-left: auto;
+  }
+  .finder-note {
+    margin-top: 16px;
+    color: var(--clr-text-muted);
+  }
+  .canonical-block {
+    margin-top: 12px;
+    padding: 12px 16px;
+    border-radius: 8px;
+    background: var(--clr-surface);
+  }
+  .canonical-block .path-chain {
     margin-top: 8px;
-    width: 100%;
-  }
-  @media (min-width: 701px) {
-    .results-header .legend { margin-top: 12px; }
   }
 
   .path-list {
+    margin-top: 10px;
+    border-bottom: 1px solid var(--clr-border-subtle);
     list-style: none;
-    padding: 0;
-    margin: 0;
-    display: flex;
-    flex-direction: column;
-    gap: 10px;
   }
-
   .path-item {
-    background: var(--clr-surface);
-    border: 1px solid var(--clr-border-subtle);
-    border-radius: var(--r-md, 10px);
-    padding: 10px 14px;
-    display: flex;
-    align-items: flex-start;
-    gap: 10px;
+    display: grid;
+    grid-template-columns: 22px minmax(0, 1fr) auto;
+    gap: 4px 12px;
+    padding: 11px 12px;
+    border-top: 1px solid var(--clr-border-subtle);
+    border-left: 3px solid transparent;
   }
-
-  /* Rank #1 highlighted with accent border (DESIGN.md §Path rows) */
-  .path-item:first-child {
-    border-color: var(--clr-border-accent);
+  .path-item.pinned {
+    border-left-color: var(--clr-green);
+    background: color-mix(in srgb, var(--clr-green) 7%, var(--clr-bg));
   }
-
   .path-index {
-    font-size: 11px;
     color: var(--clr-text-faint);
-    min-width: 24px;
-    flex-shrink: 0;
-    padding-top: 3px;
+    font-size: 14px;
+    line-height: 24px;
+    font-variant-numeric: tabular-nums;
   }
 
-  /* Body holds both the chain row and the FK labels row */
-  .path-body {
-    flex: 1;
-    min-width: 0;
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
-  }
-
-  /* Row 1: table names + arrows, no extra decorations */
-  .path-chain {
+  /* the tables on one line, and under it every join in full, one per row */
+  .path-chain,
+  .leg {
     display: flex;
     align-items: center;
+    gap: 0 9px;
+    line-height: 24px;
+  }
+  .path-chain {
     flex-wrap: wrap;
-    gap: 5px;
   }
-
-  .path-arrow {
-    color: var(--clr-text-faint);
-    font-size: 12px;
-    flex-shrink: 0;
-  }
-
-  .cleanest-badge {
-    font-size: 9px;
-    font-weight: 700;
-    text-transform: uppercase;
-    letter-spacing: 0.4px;
-    padding: 1px 6px;
-    border-radius: var(--r-sm, 6px);
-    background: var(--clr-accent-light-bg, rgba(90, 148, 232, 0.12));
-    border: 1px solid var(--clr-border-accent);
-    color: var(--clr-blue-strong);
-    margin-left: 4px;
-    flex-shrink: 0;
-  }
-
-  /* Class-3 (business flow): replaces the raw score with a distinct badge */
-  .class3-badge {
-    font-size: 9px;
-    font-weight: 700;
-    text-transform: uppercase;
-    letter-spacing: 0.4px;
-    padding: 1px 6px;
-    border-radius: var(--r-pill, 6px);
-    background: rgba(255, 180, 0, 0.14);
-    border: 1px solid rgba(255, 180, 0, 0.35);
-    color: #ffb400;
-    margin-left: 4px;
-    flex-shrink: 0;
-  }
-
-  /* Editorial badge: fixture-driven curated knowledge. Semantic success
-     (DESIGN.md: curated purple #ab47bc dropped for contrast — 3.93:1 fail). */
-  .curated-badge {
-    font-size: 9px;
-    font-weight: 700;
-    text-transform: uppercase;
-    letter-spacing: 0.4px;
-    padding: 1px 6px;
-    border-radius: var(--r-pill, 6px);
-    background: rgba(63, 185, 80, 0.12);
-    border: 1px solid rgba(63, 185, 80, 0.3);
-    color: var(--clr-green);
-    margin-left: 4px;
-    flex-shrink: 0;
-  }
-
-  /* Reason codes rendered as human-readable chips (class-3 rows) */
-  .reason-chips {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 4px;
-    margin-top: 2px;
-  }
-
-  .reason-chip {
-    font-size: 10px;
-    color: var(--clr-text-muted);
-    background: rgba(79, 195, 247, 0.07);
-    border: 1px solid rgba(79, 195, 247, 0.22);
-    border-radius: var(--r-pill, 6px);
-    padding: 1px 6px;
-  }
-
-  .tie-note {
-    font-size: 10px;
-    font-style: italic;
-    color: var(--clr-text-faint);
-    margin: 2px 0 0;
-  }
-
   .path-table-link {
-    font-family: var(--font-mono, monospace);
-    font-size: 13px;
-    font-weight: 600;
-    color: var(--clr-text);
-    text-decoration: none;
-    transition: color 0.1s;
-  }
-
-  .path-table-link:hover {
-    color: var(--clr-text);
-    text-decoration: underline;
-  }
-
-  .path-table-link.path-source { color: var(--clr-blue); }
-  .path-table-link.path-target { color: var(--clr-green); }
-
-  /* Row 2: FK field labels, one per hop — very secondary */
-  .path-fk-list {
-    display: flex;
-    flex-direction: column;
-    gap: 1px;
-    border-left: 2px solid var(--clr-border-subtle);
-    margin-left: 2px;
-    padding-left: 8px;
-  }
-
-  .path-fk-field {
-    font-size: 10px;
-    color: var(--clr-text-faint);
-    font-family: var(--font-mono, monospace);
-    word-break: break-all;
-  }
-
-  /* Row 3: breakdown — hops · generic/plumbing links · via tables */
-  .path-breakdown {
-    font-size: 10px;
-    color: var(--clr-text-muted);
-    font-family: var(--font-mono, monospace);
-  }
-
-  /* ── Sort toggle ── */
-  .sort-fieldset {
-    border: none;
-    margin: 0;
-    padding: 0;
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-  }
-
-  .sort-label {
-    font-size: 11px;
-    font-weight: 600;
-    text-transform: uppercase;
-    letter-spacing: 0.6px;
-    color: var(--clr-text-muted);
-    padding: 0;
-  }
-
-  .sort-toggle {
-    display: inline-flex;
-    border: 1px solid var(--clr-border);
-    border-radius: var(--r-sm, 6px);
-    overflow: hidden;
-  }
-
-  .sort-btn {
-    background: var(--clr-surface);
-    color: var(--clr-text-muted);
-    border: none;
-    padding: 8px 12px;
-    font-size: 13px;
-    font-weight: 600;
-    cursor: pointer;
-    transition: background 0.15s, color 0.15s;
-  }
-
-  .sort-btn + .sort-btn {
-    border-left: 1px solid var(--clr-border);
-  }
-
-  .sort-btn:hover:not(.sort-active) {
-    background: var(--clr-surface-raised);
-    color: var(--clr-text);
-  }
-
-  .sort-btn.sort-active {
-    background: var(--clr-accent-light-bg, rgba(90, 148, 232, 0.12));
-    color: var(--clr-blue-strong);
-  }
-
-  @media (max-width: 900px) {
-    .finder-form {
-      flex-direction: column;
-      align-items: stretch;
-    }
-
-    .finder-arrow { display: none; }
-    .finder-controls { flex-direction: row; justify-content: flex-start; flex-wrap: wrap; }
-    .finder-controls .find-btn { flex: 1; min-width: 140px; }
-  }
-
-  /* ── Loading state ── */
-  .finder-loading {
-    display: flex;
-    align-items: flex-start;
-    gap: 14px;
-    padding: 20px 24px;
-    background: rgba(138, 213, 255, 0.05);
-    border: 1px solid var(--clr-border);
-    border-radius: var(--r-md, 10px);
-  }
-
-  .loading-text {
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
-  }
-
-  .loading-text strong {
-    font-size: 14px;
-    color: var(--clr-text);
-  }
-
-  .loading-text .mini {
-    color: var(--clr-text-faint);
-  }
-
-  .loading-text em {
-    font-style: normal;
-    color: var(--clr-blue);
-  }
-
-  .spinner {
-    display: inline-block;
-    width: 18px;
-    height: 18px;
-    flex-shrink: 0;
-    margin-top: 1px;
-    border: 2px solid var(--clr-border);
-    border-top-color: var(--clr-border-accent);
-    border-radius: 50%;
-    animation: spin 0.75s linear infinite;
-  }
-
-  @keyframes spin {
-    to { transform: rotate(360deg); }
-  }
-
-  /* ── Shared badge tooltip (dependency-free, dark-theme consistent) ── */
-  [data-tip] {
-    cursor: help;
-  }
-
-  [data-tip]:focus-visible,
-  .tip-target:focus-visible {
-    outline: 2px solid var(--clr-border-accent);
-    outline-offset: 2px;
-    border-radius: 3px;
-  }
-
-  .find-tip {
-    position: fixed;
-    z-index: 100;
-    max-width: 300px;
-    background: var(--clr-surface-raised);
-    border: 1px solid var(--clr-border);
-    border-radius: var(--r-md, 10px);
-    padding: 6px 10px;
-    font-size: 12px;
-    line-height: 1.45;
-    color: var(--clr-text);
-    box-shadow: 0 4px 20px rgba(0, 0, 0, 0.45);
-    pointer-events: none;
-  }
-
-  /* ── Legend ("What do these mean?") ── */
-  .legend {
-    margin-top: 18px;
-    /* Fills the content column on desktop so the finder + legend use the
-       horizontal space on wide viewports. The old hard 1076px cap bound as
-       soon as the content column (viewport − 280px nav − 84px gutters)
-       exceeded 1076px, i.e. viewport > 1440px, leaving a dead strip on the
-       right at 100% zoom and below. Width 100% + a 1760px ceiling keeps
-       ultra-wide screens from getting edge-to-edge text. The middle grid
-       track (2.4fr) absorbs the extra width and the reason-code table is
-       table-layout: fixed, so wide tracks stay usable. The cap never binds
-       below 1440px, so tablet and mobile layouts are untouched. */
-    width: 100%;
-    max-width: 1760px;
-    font-size: 12px;
-  }
-
-  .legend-summary {
-    cursor: pointer;
-    list-style: none;
     display: inline-flex;
     align-items: center;
     gap: 7px;
-    font-size: 11px;
-    font-weight: 700;
-    text-transform: uppercase;
-    letter-spacing: 0.6px;
-    color: var(--clr-text-muted);
-    user-select: none;
-    border-radius: var(--r-sm, 6px);
-    padding: 6px 0;
+    font-size: 15px;
+    text-decoration: none;
   }
-
-  .legend-summary:hover { color: var(--clr-text); }
-
-  .legend-summary::-webkit-details-marker {
-    display: none;
+  .path-table-link .line-dot {
+    width: 11px;
+    height: 11px;
   }
-
-  .legend-summary::before {
-    content: '';
-    width: 0;
-    height: 0;
-    border-left: 5px solid var(--clr-text-muted);
-    border-top: 4px solid transparent;
-    border-bottom: 4px solid transparent;
-    transition: transform 0.15s;
+  .path-table-link:hover {
+    text-decoration: underline;
   }
-
-  .legend[open] .legend-summary::before {
-    transform: rotate(90deg);
-  }
-
-  .legend-body {
-    margin-top: 12px;
-    display: grid;
-    /* 3-up on desktop: the middle group (Path quality) carries the 11-row
-       reason-code table, so it gets a wider track to keep the table compact.
-       The grid is collapsed to 1 column on mobile (media query below) and to
-       a 2-column + full-width-table row on tablets. */
-    grid-template-columns: 1fr 2.4fr 1fr;
-    gap: 16px 24px;
-    background: var(--clr-surface);
-    border: 1px solid var(--clr-border-subtle);
-    border-radius: 10px;
-    padding: 14px 16px;
-    color: var(--clr-text-muted);
-  }
-
-  .legend-group {
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-  }
-
-  .legend-group-heading {
-    margin: 0;
-    font-size: 11px;
-    font-weight: 700;
-    text-transform: uppercase;
-    letter-spacing: 0.6px;
-    color: var(--clr-text-muted);
-  }
-
-  .legend-section {
-    display: flex;
-    flex-direction: column;
-    gap: 5px;
-  }
-
-  .legend-section-title {
-    margin: 0;
-    font-size: 12px;
-    font-weight: 700;
+  .path-table-link.end[href] {
     color: var(--clr-text);
   }
-
-  .legend-section p {
-    margin: 0;
-    font-size: 12px;
-    line-height: 1.55;
-  }
-
-  .legend-section code {
-    background: var(--clr-surface-raised);
-    border: 1px solid var(--clr-border-subtle);
-    border-radius: 3px;
-    padding: 0 4px;
-    font-size: 11px;
-    color: var(--clr-blue-strong);
-  }
-
-  .legend-table {
-    border-collapse: collapse;
-    margin-top: 2px;
-    font-size: 11px;
-    line-height: 1.45;
-    /* In 3-up mode each group column is ~290px, too narrow for the table's
-       natural min-content (nowrap code cells + long phrases). Fixed layout
-       with wrapping keeps every row visible; the hyphenated reason-code
-       slugs wrap cleanly at their hyphens. */
-    table-layout: fixed;
-    width: 100%;
-  }
-
-  .legend-table th {
-    text-align: left;
-    font-size: 10px;
-    font-weight: 600;
-    text-transform: uppercase;
-    letter-spacing: 0.4px;
+  .arrow {
     color: var(--clr-text-faint);
-    padding: 4px 8px;
-    border-bottom: 1px solid var(--clr-border);
   }
-
-  .legend-table td {
-    padding: 4px 8px;
-    border-bottom: 1px solid var(--clr-border-subtle);
-    vertical-align: top;
+  .joins {
+    display: grid;
+    grid-template-columns: fit-content(50%) auto minmax(0, 1fr);
+    gap: 0 10px;
+    margin: 3px 0 0 18px;
     color: var(--clr-text-muted);
-    overflow-wrap: break-word;
+    font-size: 13px;
+    line-height: 1.55;
+    list-style: none;
+  }
+  .joins li {
+    display: grid;
+    grid-column: 1 / -1;
+    grid-template-columns: subgrid;
+  }
+  .joins b {
+    color: var(--clr-text);
+    font-weight: 400;
+  }
+  .why {
+    max-width: 110ch;
+    margin: 5px 0 0 18px;
+    color: var(--clr-text-muted);
+    font-size: 14px;
+  }
+  .bridge-warn {
+    margin: 4px 0 0 18px;
+  }
+  .bridge-flag {
+    color: var(--clr-warning);
+    font-size: 13px;
+  }
+  .bridge-flag strong {
+    font-weight: 400;
+  }
+  .reason-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin: 6px 0 0 18px;
   }
 
-  .legend-table td:first-child {
-    /* Reason-code slugs are hyphenated: they wrap at hyphens in the narrow
-       3-up columns because we removed white-space: nowrap here. */
-    color: var(--clr-blue-strong);
+  /* fixed columns, so the badges and buttons line up from row to row */
+  .path-side {
+    display: grid;
+    grid-template-columns: auto 100px 92px;
+    align-items: center;
+    align-self: start;
+    justify-items: center;
+    gap: 12px;
+    color: var(--clr-text-muted);
+    font-size: 13px;
+    line-height: 24px;
+  }
+  .path-side .btn {
+    width: 100%;
+    min-height: 28px;
+    font-size: 13px;
+  }
+  .canonical-pin-badge {
+    border-color: var(--clr-green);
+    color: var(--clr-green);
+  }
+  .more {
+    width: 100%;
+    margin-top: 8px;
   }
 
-  /* Responsive ladder for the legend grid:
-       - ≥1200px viewport: 3-up (Path ranking | Path quality | Notes)
-       - 701–1199px (tablets): 2 columns on row 1, Path quality spans the
-         full width on row 2 so the reason-code table stays wide and short
-       - ≤700px (mobile): single-column stack, as before */
-  @media (max-width: 1199px) and (min-width: 701px) {
-    .legend-body {
-      grid-template-columns: 1fr 1fr;
-    }
-
-    .legend-group:nth-child(1) {
-      grid-column: 1;
-      grid-row: 1;
-    }
-
-    .legend-group:nth-child(2) {
-      grid-column: 1 / -1;
-      grid-row: 2;
-    }
-
-    .legend-group:nth-child(3) {
-      grid-column: 2;
-      grid-row: 1;
-    }
-  }
-
-  @media (max-width: 700px) {
-    .legend-body {
-      grid-template-columns: 1fr;
-    }
-  }
-  /* ── M5 graph pane: constellation over deep space ── */
-  .graph-pane {
-    margin: 18px 0 8px;
-    border-radius: var(--r-lg, 8px);
-    background: transparent;
+  /* ── Graph ── */
+  .graph-wrap {
+    margin-top: 12px;
+    border: 1px solid var(--clr-border);
+    border-radius: 8px;
     overflow: hidden;
   }
-  .graph-wrap {
+  .canvas {
     position: relative;
   }
   .graph-toolbar {
-    position: absolute;
-    top: 10px;
-    left: 10px;
-    right: 10px;
-    z-index: 20;
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 12px;
-    padding: 8px 12px;
-    /* solid bar (DESIGN.md: not floating glass; light mode = solid) */
-    background: var(--toolbar-bg);
-    border: 1px solid var(--toolbar-bd);
-    border-radius: var(--r-md, 10px);
-    box-shadow: var(--elevation-raised, 0 1px 2px rgba(1, 4, 9, 0.4));
-  }
-  .mod-select-label {
-    display: flex;
-    flex-direction: row;
-    align-items: center;
-    gap: 6px;
-  }
-  .mod-select-label .mini {
-    font-size: 10px;
-    font-weight: 700;
-    text-transform: uppercase;
-    letter-spacing: 0.06em;
-    color: var(--clr-text-muted);
-  }
-  .mod-select {
-    background: var(--clr-surface-raised);
-    color: var(--clr-text);
-    color-scheme: inherit;
-    border: 1px solid var(--clr-border);
-    border-radius: var(--r-sm, 6px);
-    padding: 6px 10px;
-    font-size: 13px;
-    min-width: 140px;
-    cursor: pointer;
-  }
-  /* mobile: keep the toolbar a single slim swipe row over the canvas */
-  @media (max-width: 700px) {
-    .graph-toolbar { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; -ms-overflow-style: none; }
-    .graph-toolbar::-webkit-scrollbar { display: none; }
-    .mod-select { min-width: 120px; }
-  }
-  .plumb-toggle {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    font-size: 12px;
-    color: var(--clr-text-muted);
-    cursor: pointer;
-    white-space: nowrap;
-  }
-  .plumb-toggle input { accent-color: var(--clr-blue); }
-  .hide-graph-btn,
-  .show-graph-btn {
-    background: none;
-    border: 1px solid var(--clr-border-subtle);
-    border-radius: var(--r-sm, 6px);
-    color: var(--clr-text-muted);
-    cursor: pointer;
-    font-size: 12px;
+    gap: 6px 20px;
     padding: 6px 12px;
-    white-space: nowrap;
-    transition: color 0.12s, border-color 0.12s;
+    border-bottom: 1px solid var(--clr-border-subtle);
   }
-  .hide-graph-btn:hover, .show-graph-btn:hover { color: var(--clr-text); border-color: var(--clr-border-accent); }
-  .show-graph-row {
+  .graph-toolbar label {
     display: flex;
     align-items: center;
-    gap: 10px;
-    margin: 14px 0 4px;
+    gap: 9px;
+    white-space: nowrap;
   }
-  .graph-status {
-    position: absolute;
-    bottom: 10px;
-    right: 12px;
-    z-index: 20;
-    padding: 4px 10px;
-    font-size: 11px;
-    color: var(--clr-text-muted);
-    background: var(--toolbar-status-bg);
-    border: 1px solid var(--toolbar-bd);
-    border-radius: 6px;
-    pointer-events: none;
+  .graph-toolbar select {
+    width: auto;
+  }
+  .graph-toolbar input {
+    width: 18px;
+    height: 18px;
+    margin: 0;
+    accent-color: var(--clr-border-accent);
+  }
+  .hide-graph-btn {
+    margin-left: auto;
   }
   .pop-card {
     position: absolute;
-    transform: translate(-50%, -130%);
-    z-index: 25;
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
-    min-width: 180px;
-    padding: 10px 12px;
-    background: var(--toolbar-bg);
-    border: 1px solid var(--clr-label-bd);
-    border-radius: var(--r-md, 10px);
-    box-shadow: 0 8px 28px rgba(0, 0, 0, 0.5), 0 0 0 1px rgba(90, 148, 232, 0.08);
-    pointer-events: auto;
+    z-index: 40;
+    display: grid;
+    gap: 6px;
+    min-width: 230px;
+    padding: 14px 16px;
+    border: 1px solid var(--clr-border);
+    border-radius: 8px;
+    background: var(--clr-bg);
+    box-shadow: var(--shadow);
+    transform: translate(-50%, 12px);
   }
-  .pop-card strong { font-family: inherit; font-size: 13px; color: var(--clr-text); }
+  .pop-card strong {
+    padding-right: 30px;
+    font-weight: 400;
+  }
+  .pop-card .line-name {
+    font-size: 14px;
+  }
   .pop-x {
     position: absolute;
     top: 4px;
-    right: 6px;
+    right: 4px;
+    width: 40px;
+    height: 40px;
+    border: 0;
     background: none;
-    border: none;
-    color: var(--clr-text-faint);
-    cursor: pointer;
-    font-size: 11px;
   }
-  .pop-x:hover { color: var(--clr-text); }
-  .pop-actions { display: flex; gap: 6px; margin-top: 6px; }
-  .pop-goto, .pop-expand {
-    font-size: 11px;
-    padding: 4px 10px;
-    border-radius: var(--r-sm, 4px);
-    cursor: pointer;
-    white-space: nowrap;
-  }
-  .pop-goto {
-    background: none;
-    border: 1px solid var(--clr-border-accent);
-    color: var(--clr-blue);
-  }
-  .pop-expand {
-    background: var(--clr-blue-strong, var(--clr-blue));
-    border: 1px solid transparent;
-    color: #fff;
-    box-shadow: 0 0 12px rgba(90, 148, 232, 0.35);
-  }
-  .pop-expand:disabled { opacity: 0.4; cursor: default; box-shadow: none; }
-
-
-  /* ── Tier vocabulary (added with the tiered engine) ─────────────────────── */
-  .tier-chip {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    min-width: 1.15rem;
-    height: 1.15rem;
-    margin-left: 0.22rem;
-    border-radius: 3px;
-    font-size: 0.66rem;
-    font-weight: 700;
-    line-height: 1;
-    border: 1px solid currentColor;
-  }
-  /* Strength descends visually, but never by colour alone — the letter is shown. */
-  .tier-A { color: var(--ok, #2f9e5f); }
-  .tier-B { color: var(--text, #cfd6e4); }
-  .tier-C { color: var(--warn, #c08a2e); }
-  .tier-D { color: var(--dim, #7b8698); }
-
-  .tier-floor-badge {
-    margin-left: 0.5rem;
-    padding: 0.05rem 0.4rem;
-    border-radius: 999px;
-    font-size: 0.68rem;
-    color: var(--dim, #7b8698);
-    border: 1px dashed currentColor;
-  }
-
-  .copy-xpp-btn {
-    margin-left: 0.5rem;
-    padding: 0.1rem 0.5rem;
-    border-radius: 999px;
-    font-size: 0.68rem;
-    cursor: pointer;
-    color: var(--ok, #2f9e5f);
-    background: transparent;
-    border: 1px solid currentColor;
-  }
-  .copy-xpp-btn:hover { background: rgba(47, 158, 95, 0.12); }
-
-  .graph-notice {
-    margin: 0 0 0.5rem;
-    font-size: 0.72rem;
-    color: var(--dim, #7b8698);
-  }
-  .join-tag {
-    margin-left: 0.5rem;
-    padding: 0.05rem 0.45rem;
-    border-radius: 999px;
-    font-size: 0.68rem;
-    color: var(--dim, #7b8698);
-    border: 1px solid currentColor;
-  }
-  .join-tag-C {
-    color: var(--warn, #c08a2e);
-  }
-  .join-tag-D {
-    color: var(--warn, #c08a2e);
-    opacity: 0.85;
-  }
-
-  .class-badge {
-    margin-left: 0.5rem;
-    padding: 0.05rem 0.45rem;
-    border-radius: 999px;
-    font-size: 0.68rem;
-    font-weight: 600;
-    color: var(--accent, #5b8dd9);
-    border: 1px solid currentColor;
-  }
-
-  .canonical-exempt {
-    opacity: 0.75;
-    font-style: italic;
-  }
-
-  .inferred-badge {
-    margin-left: 0.5rem;
-    padding: 0.05rem 0.45rem;
-    border-radius: 999px;
-    font-size: 0.68rem;
-    color: var(--dim, #7b8698);
-    border: 1px dotted currentColor;
-  }
-
-  .bridge-warn {
+  .pop-actions {
     display: flex;
-    gap: 0.35rem;
-    margin-top: 0.2rem;
-  }
-  .bridge-flag {
-    padding: 0.05rem 0.45rem;
-    border-radius: 999px;
-    font-size: 0.68rem;
-    color: var(--warn, #c08a2e);
-    border: 1px solid currentColor;
+    gap: 8px;
+    margin-top: 6px;
   }
 
-  .canonical-pin-badge {
-    margin-left: 0.5rem;
-    padding: 0.05rem 0.45rem;
-    border-radius: 999px;
-    font-size: 0.68rem;
+  /* ── Legend ── */
+  .legend {
+    margin-top: 12px;
+  }
+  summary {
+    min-height: 40px;
+    line-height: 40px;
     font-weight: 600;
-    color: var(--ok, #2f9e5f);
-    border: 1px solid currentColor;
+    cursor: pointer;
+  }
+  .legend-body {
+    display: grid;
+    gap: 22px;
+    max-width: 90ch;
+    padding-bottom: 20px;
+  }
+  .legend-section {
+    margin-top: 10px;
+  }
+  .legend-section p {
+    margin-top: 6px;
+    color: var(--clr-text-muted);
+  }
+  .legend-table {
+    width: 100%;
+    margin-top: 10px;
+    border-collapse: collapse;
+    font-size: 14px;
+  }
+  .legend-table th,
+  .legend-table td {
+    padding: 5px 14px 5px 0;
+    border-top: 1px solid var(--clr-border-subtle);
+    text-align: left;
+    vertical-align: top;
+  }
+  .graph-notice {
+    max-width: 120ch;
+    margin-top: 20px;
+  }
+  .find-tip {
+    position: fixed;
+    z-index: 60;
+    max-width: min(320px, calc(100vw - 16px));
+    padding: 10px 13px;
+    border-radius: var(--r);
+    background: var(--btn-bg);
+    color: var(--btn-text);
+    font-size: 14px;
+    pointer-events: none;
   }
 
-  .graph-notice.seed-notice {
-    padding: 0.35rem 0.55rem;
-    border-left: 2px solid var(--warn, #c08a2e);
-    color: var(--warn, #c08a2e);
+  @media (max-width: 960px) {
+    .path-item {
+      grid-template-columns: 22px minmax(0, 1fr);
+    }
+    .path-side {
+      grid-column: 2;
+      grid-template-columns: auto auto auto;
+      justify-content: start;
+    }
+  }
+  @media (max-width: 720px) {
+    .finder-form {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 44px;
+      margin: 14px -16px 0;
+      border-radius: 0;
+    }
+    .finder-form .btn,
+    .finder-form .seg button,
+    .suggestions button,
+    .path-side .btn,
+    .path-table-link,
+    .examples button {
+      min-height: 44px;
+    }
+    .from {
+      grid-area: 1 / 1;
+    }
+    .to {
+      grid-area: 2 / 1;
+    }
+    .swap-btn {
+      grid-area: 1 / 2 / 3 / 3;
+      align-self: center;
+      width: 44px;
+      margin-top: 24px;
+      rotate: 90deg;
+    }
+    .finder-controls,
+    .find-btn,
+    .clear-btn {
+      grid-column: 1 / -1;
+      margin: 0;
+    }
+    .clear-btn.unused {
+      display: none;
+    }
+    .show-graph-btn,
+    .hide-graph-btn {
+      margin-left: 0;
+    }
+    .path-item {
+      margin: 0 -8px;
+      padding: 12px 6px;
+    }
+    summary {
+      min-height: 44px;
+      line-height: 44px;
+    }
+    .joins,
+    .why,
+    .bridge-warn,
+    .reason-chips {
+      margin-left: 0;
+    }
+    /* one join under the other, each free to wrap */
+    .joins li {
+      display: block;
+      padding: 3px 0;
+    }
   }
 </style>

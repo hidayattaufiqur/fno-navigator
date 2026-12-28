@@ -10,10 +10,10 @@ Live at https://fno.hidayattaufiqur.dev
 Eight end-to-end flows, each split into stages with roles, menu paths, tables and Learn links.
 
 ![Table Path Finder](docs/screenshots/path-finder.png)
-Ranked foreign-key paths between two tables, with a reason code behind each rank and a constellation view of the result.
+Ranked paths between two tables, with the join fields written between the stops.
 
 ![Table detail page](docs/screenshots/table-detail.png)
-One table: key fields, inherited xRecord methods, relations, schema foreign keys and the graph tab.
+One table: key fields, the stages that use it, relations, a diagram, schema foreign keys and the standard methods.
 
 ## The problem
 
